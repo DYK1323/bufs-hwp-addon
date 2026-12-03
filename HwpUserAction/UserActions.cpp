@@ -712,10 +712,14 @@ BOOL OnRegulationWrap(CHwpObject& hwp){
  try{
   if((hwp.get_SelectionMode()&0x0f)==3 || !batchSelected(hwp,start,end) || start.list!=end.list || start.para!=end.para) throw std::runtime_error("selection");
   captured=true;
-  COleVariant raw(hwp.GetTextFile(L"TEXT",L"saveblock"));
-  if(raw.vt!=VT_BSTR || !raw.bstrVal) throw std::runtime_error("selection text");
-  std::wstring text(raw.bstrVal,SysStringLen(raw.bstrVal));
-  if(text.find_first_of(L"\r\n\t")!=std::wstring::npos || text.size()!=(size_t)(end.pos-start.pos)) throw std::runtime_error("complex selection");
+  long origin=0;std::wstring paragraph;
+  if(!batchInlineOrigin(hwp,start.list,start.para,origin) || start.pos<origin ||
+     !batchParagraph(hwp,start.list,start.para,paragraph)) throw std::runtime_error("selection text");
+  const size_t from=static_cast<size_t>(start.pos-origin);
+  const size_t length=static_cast<size_t>(end.pos-start.pos);
+  if(from>paragraph.size() || length>paragraph.size()-from) throw std::runtime_error("complex selection");
+  const std::wstring text=paragraph.substr(from,length);
+  if(text.find_first_of(L"\r\n\t")!=std::wstring::npos) throw std::runtime_error("complex selection");
   std::vector<RegulationEdit> edits;if(!RegulationEdits(text,edits)) throw std::runtime_error("empty");
   long delta=0;
   for(const auto& edit:edits){
