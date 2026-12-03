@@ -105,3 +105,5 @@ BOOL Pick12(CHwpObject&);
 BOOL Pick13(CHwpObject&);
 BOOL Pick14(CHwpObject&);
 BOOL Pick15(CHwpObject&);
+
+BOOL OnInsertLogo(CHwpObject& hwp);

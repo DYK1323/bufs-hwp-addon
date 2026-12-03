@@ -29,3 +29,7 @@ IDR_REPORT_TITLE_TEMPLATE RCDATA "res\\report-title.hwpx"
 IDB_BUFS_ICONS BITMAP "..\\Image\\bufs-icons-small.bmp"
 IDB_BUFS_ICONS_INACTIVE BITMAP "..\\Image\\bufs-icons-small-inactive.bmp"
 
+IDR_LOGO_HORIZONTAL RCDATA "..\\assets\\logos\\bufs-horizontal.png"
+IDR_LOGO_COLOR RCDATA "..\\assets\\logos\\bufs-block-color.png"
+IDR_LOGO_BLACK RCDATA "..\\assets\\logos\\bufs-block-black.png"
+

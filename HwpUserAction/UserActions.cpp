@@ -80,6 +80,10 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(reportButton){promptGroup.InsertItem(-1,reportButton);reportButton->Release();}
  LPDISPATCH lineButton=toolbox.CreateToolBoxItemButtonEx(L"줄바꿈 정리",_T(BUFS_LINEBREAK),STDTB_BTN,3);
  if(lineButton){promptGroup.InsertItem(-1,lineButton);lineButton->Release();}
+ CXHncToolBoxGroup logoGroup;logoGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERLOGOGROUP_UID),HFTBDT_GROUP_ROW_COL,1,1));
+ LPDISPATCH logoButton=toolbox.CreateToolBoxItemButtonEx(L"\ub85c\uace0 \uc0bd\uc785",_T(BUFS_INSERT_LOGO),STDTB_BTN,3);
+ if(logoButton){logoGroup.InsertItem(-1,logoButton);logoButton->Release();}
+
 
  CXHncToolBox dateBox;dateBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERDATEBOX_UID),L"날짜·요일"));
  CXHncToolBoxLayout dateLayout;dateLayout.AttachDispatch(dateBox.GetLayout(0));
@@ -684,6 +688,7 @@ bool captionAutoNumberType(CDHwpCtrlCode& object,long expected){
 }
 }
 
+#include "native_logo.inc"
 BOOL OnDateKorean(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Korean);}
 BOOL OnDateDot(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Dot);}
 BOOL OnDatePadded(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Padded);}
