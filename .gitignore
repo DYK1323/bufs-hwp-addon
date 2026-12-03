@@ -1,0 +1,8 @@
+﻿/release/
+/build/
+/test-output/
+/HwpUserAction/obj/
+*.user
+*.pdb
+__pycache__/
+/HwpUserAction/res/bufs-autotext.ido

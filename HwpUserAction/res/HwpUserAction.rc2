@@ -1,0 +1,31 @@
+﻿//
+// HwpUserAction.RC2 - Microsoft Visual C++에서 직접 편집하지 않는 리소스
+//
+
+#ifdef APSTUDIO_INVOKED
+#error 이 파일은 Microsoft Visual C++에서 편집할 수 없습니다.
+#endif //APSTUDIO_INVOKED
+
+
+/////////////////////////////////////////////////////////////////////////////
+// 여기에 수동으로 편집한 리소스를 추가합니다.
+
+/////////////////////////////////////////////////////////////////////////////
+
+IDR_DEFAULT_TABLE_SETTINGS RCDATA "table-settings.json"
+
+IDR_DEFAULT_STYLE_SETS RCDATA "style-sets.json"
+
+IDR_DEFAULT_TITLE_BOX RCDATA "res\\title-number-box.hwpx"
+
+
+IDB_BATCH_WAND BITMAP "..\\Image\\batch-wand.bmp"
+IDB_BATCH_WAND_INACTIVE BITMAP "..\\Image\\batch-wand-inactive.bmp"
+
+// 상용구는 배포 범위가 확정될 때까지 DLL에 포함하지 않습니다.
+
+IDR_REPORT_TITLE_TEMPLATE RCDATA "res\\report-title.hwpx"
+
+IDB_BUFS_ICONS BITMAP "..\\Image\\bufs-icons-small.bmp"
+IDB_BUFS_ICONS_INACTIVE BITMAP "..\\Image\\bufs-icons-small-inactive.bmp"
+
