@@ -3,7 +3,9 @@
 BOOL ApplyNativeTable(CHwpObject& hwp, const NativePreset& preset);
 BOOL ConvertNativeMarkdown(CHwpObject& hwp, const NativePreset& preset);
 bool ParseNativeBatchMarkdown(const std::vector<std::wstring>& lines, std::vector<std::vector<std::wstring>>& rows);
-BOOL ConvertNativeMarkdownRows(CHwpObject& hwp, const NativePreset& preset, const std::vector<std::vector<std::wstring>>& rows);
+bool ParseNativeMarkdownText(const std::wstring& text, std::vector<std::vector<std::wstring>>& rows);
+using NativeTableCellsCallback = bool (*)(CHwpObject&, void*);
+BOOL ConvertNativeMarkdownRows(CHwpObject& hwp, const NativePreset& preset, const std::vector<std::vector<std::wstring>>& rows, NativeTableCellsCallback callback=nullptr, void* context=nullptr);
 void SetNativeTableTestMode(bool enabled);
 std::wstring NativeTableLastError();
 

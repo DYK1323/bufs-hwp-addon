@@ -77,13 +77,8 @@ BOOL OnLoad(CHwpObject& hwp) {
  CXHncToolBoxGroup promptGroup;promptGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERPROMPTGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
  LPDISPATCH promptButton=toolbox.CreateToolBoxItemButtonEx(L"프롬프트 복사",_T(BUFS_PROMPT_COPY),STDTB_BTN,3);
  if(promptButton){promptGroup.InsertItem(-1,promptButton);promptButton->Release();}
- LPDISPATCH reportButton=toolbox.CreateToolBoxItemButtonEx(L"보고서 제목",_T(BUFS_REPORT_TITLE),STDTB_BTN,3);
- if(reportButton){promptGroup.InsertItem(-1,reportButton);reportButton->Release();}
  LPDISPATCH lineButton=toolbox.CreateToolBoxItemButtonEx(L"줄바꿈 정리",_T(BUFS_LINEBREAK),STDTB_BTN,3);
  if(lineButton){promptGroup.InsertItem(-1,lineButton);lineButton->Release();}
- CXHncToolBoxGroup regulationGroup;regulationGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERREGULATIONGROUP_UID),HFTBDT_GROUP_ROW_COL,1,1));
- LPDISPATCH regulationButton=toolbox.CreateToolBoxItemButtonEx(L"\uaddc\uc815\uba85 \uad04\ud638",_T(BUFS_REGULATION),STDTB_BTN,3);
- if(regulationButton){regulationGroup.InsertItem(-1,regulationButton);regulationButton->Release();}
  CXHncToolBoxGroup logoGroup;logoGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERLOGOGROUP_UID),HFTBDT_GROUP_LARGEICON,1,1));
  LPDISPATCH logoButton=toolbox.CreateToolBoxItemButtonEx(L"\ub85c\uace0 \uc0bd\uc785",_T(BUFS_INSERT_LOGO),STDTB_BTN,3);
  if(logoButton){logoGroup.InsertItem(-1,logoButton);logoButton->Release();}
@@ -98,9 +93,10 @@ BOOL OnLoad(CHwpObject& hwp) {
 
  CXHncToolBox tabBox;tabBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERTABBOX_UID),L"\ubb38\ub2e8 \ud0ed"));
  CXHncToolBoxLayout tabLayout;tabLayout.AttachDispatch(tabBox.GetLayout(0));
- CXHncToolBoxGroup tabGroup;tabGroup.AttachDispatch(tabLayout.InsertGroup(-1,_T(USERTABGROUP_UID),HFTBDT_GROUP_ROW_COL,2,1));
+ CXHncToolBoxGroup tabGroup;tabGroup.AttachDispatch(tabLayout.InsertGroup(-1,_T(USERTABGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
  LPDISPATCH autoTab=toolbox.CreateToolBoxItemButtonEx(L"\uc624\ub978\ucabd \uc790\ub3d9\ud0ed",_T(BUFS_AUTO_RIGHT_TAB),STDTB_BTN,3);if(autoTab){tabGroup.InsertItem(-1,autoTab);autoTab->Release();}
  LPDISPATCH dottedTab=toolbox.CreateToolBoxItemButtonEx(L"\ubaa9\ucc28\u22ef\u22ef1",_T(BUFS_DOTTED_TAB),STDTB_BTN,3);if(dottedTab){tabGroup.InsertItem(-1,dottedTab);dottedTab->Release();}
+ LPDISPATCH regulationButton=toolbox.CreateToolBoxItemButtonEx(L"\uaddc\uc815\uba85 \uad04\ud638",_T(BUFS_REGULATION),STDTB_BTN,3);if(regulationButton){tabGroup.InsertItem(-1,regulationButton);regulationButton->Release();}
  CXHncToolBox pictureBox;pictureBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERPICTUREBOX_UID),L"\uadf8\ub9bc"));
  CXHncToolBoxLayout pictureLayout;pictureLayout.AttachDispatch(pictureBox.GetLayout(0));
  CXHncToolBoxGroup pictureGroup;pictureGroup.AttachDispatch(pictureLayout.InsertGroup(-1,_T(USERPICTUREGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
@@ -152,7 +148,8 @@ BOOL OnSETTINGS(CHwpObject& hwp){
 
 BOOL OnAUTO(CHwpObject& hwp){return ApplyNativeTable(hwp,ActiveNativePreset());}
 
-BOOL OnMARKDOWN(CHwpObject& hwp){return ConvertNativeMarkdown(hwp,ActiveNativePreset());}
+BOOL OnMarkdownWithRules(CHwpObject& hwp);
+BOOL OnMARKDOWN(CHwpObject& hwp){return OnMarkdownWithRules(hwp);}
 
 namespace {
 struct StyleComparison {
@@ -543,7 +540,6 @@ BOOL Pick14(CHwpObject&){return TRUE;}
 BOOL Pick15(CHwpObject&){return TRUE;}
 
 #include "native_batch.inc"
-#include "native_report.inc"
 #include "native_paragraph_tabs.inc"
 #include "../Objects/HwpObjects/CDHwpCtrlCode.h"
 

@@ -169,7 +169,7 @@ void SetLine(CHwpObject& hwp,CHCellBorderFill& b,int edge,const NativeLine& line
 void SetNativeTableTestMode(bool enabled){testMode=enabled;lastError.clear();}
 std::wstring NativeTableLastError(){return lastError;}
 
-static BOOL ApplyNativeTableImpl(CHwpObject& hwp,const NativePreset& p,size_t rows,size_t cols) {
+static BOOL ApplyNativeTableImpl(CHwpObject& hwp,const NativePreset& p,size_t rows,size_t cols,NativeTableCellsCallback callback=nullptr,void* context=nullptr) {
  try {
   std::wstring xml=DocumentXml(hwp);
   if(!SelectAll(hwp,rows,cols)){Warn(L"표 전체 셀을 선택하지 못했습니다. 표 안에 커서를 두고 실행하세요.");return FALSE;}
@@ -177,6 +177,9 @@ static BOOL ApplyNativeTableImpl(CHwpObject& hwp,const NativePreset& p,size_t ro
   std::wstring failures;
   auto record=[&](bool result,const wchar_t* label){if(!result){if(!failures.empty())failures+=L", ";failures+=label;ok=false;}};
   if(p.applyContentStyle)record(Style(hwp,p.paragraphStyle,xml),L"본문 문단 스타일");
+  if(callback){
+   if(!SelectAll(hwp,rows,cols)||!callback(hwp,context)){Warn(L"표 셀의 식별자 처리를 완료하지 못했습니다. 표 내용을 확인해 주세요.");return FALSE;}
+  }
   ok=Action(hwp,L"TablePropertyDialog",[&](CDHwpParameterSet&s){
    Put(s,L"ShapeType",3);Put(s,L"ShapeCellSize",0);
    Put(s,L"CellMarginLeft",Unit(p.cellLeft));Put(s,L"CellMarginRight",Unit(p.cellRight));Put(s,L"CellMarginTop",Unit(p.cellTop));Put(s,L"CellMarginBottom",Unit(p.cellBottom));
@@ -261,6 +264,8 @@ BOOL ApplyNativeTable(CHwpObject& hwp,const NativePreset& p) {
  return ApplyNativeTableImpl(hwp,p,0,0);
 }
 
+bool ParseNativeMarkdownText(const std::wstring& text,std::vector<std::vector<std::wstring>>& rows){rows=Parse(text);return !rows.empty();}
+
 bool ParseNativeBatchMarkdown(const std::vector<std::wstring>& lines,std::vector<std::vector<std::wstring>>& rows) {
  rows.clear();
  for(size_t i=0;i+2<lines.size();++i){
@@ -276,7 +281,7 @@ bool ParseNativeBatchMarkdown(const std::vector<std::wstring>& lines,std::vector
  return false;
 }
 
-BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::vector<std::vector<std::wstring>>& rows) {
+BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::vector<std::vector<std::wstring>>& rows,NativeTableCellsCallback callback,void* context) {
  std::wstring recovery;
  try {
   if(hwp.get_SelectionMode()==0){Warn(L"변환할 Markdown 표 텍스트를 먼저 선택하세요.");return FALSE;}
@@ -295,7 +300,7 @@ BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::
   bool filled=true;
   for(size_t r=0;r<rows.size()&&filled;++r){if(r>0){if(!Run(hwp,L"TableLowerCell")){filled=false;break;}for(size_t c=1;c<rows[r].size();++c)if(!Run(hwp,L"TableLeftCell")){filled=false;break;}}for(size_t c=0;c<rows[r].size()&&filled;++c){if(c>0&&!Run(hwp,L"TableRightCell")){filled=false;break;}if(!Insert(hwp,rows[r][c]))filled=false;}}
   if(!filled){Warn((L"표 셀 입력에 실패했습니다. 원문 복구 파일: "+recovery).c_str());return FALSE;}
-  return ApplyNativeTableImpl(hwp,p,rows.size(),rows[0].size());
+  return ApplyNativeTableImpl(hwp,p,rows.size(),rows[0].size(),callback,context);
  }catch(CException*e){e->Delete();Warn((L"표 변환 중 오류가 발생했습니다. 원문 복구 파일: "+recovery).c_str());return FALSE;}
 }
 
