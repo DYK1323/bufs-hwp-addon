@@ -29,6 +29,8 @@ private:
 	HBITMAP m_hToolBarBitmapLargeInactive;
 	HBITMAP m_hBatchWand;
 	HBITMAP m_hBatchWandInactive;
+	HBITMAP m_hLogoIcon;
+	HBITMAP m_hLogoIconInactive;
 	HBITMAP m_hBufsIcons;
 	HBITMAP m_hBufsIconsInactive;
 };

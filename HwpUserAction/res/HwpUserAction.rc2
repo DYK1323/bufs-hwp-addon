@@ -21,6 +21,8 @@ IDR_DEFAULT_TITLE_BOX RCDATA "res\\title-number-box.hwpx"
 
 IDB_BATCH_WAND BITMAP "..\\Image\\batch-wand.bmp"
 IDB_BATCH_WAND_INACTIVE BITMAP "..\\Image\\batch-wand-inactive.bmp"
+IDB_LOGO_ICON BITMAP "..\\Image\\logo-icon.bmp"
+IDB_LOGO_ICON_INACTIVE BITMAP "..\\Image\\logo-icon-inactive.bmp"
 
 // 상용구는 배포 범위가 확정될 때까지 DLL에 포함하지 않습니다.
 

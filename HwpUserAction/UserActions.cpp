@@ -9,6 +9,7 @@
 #include "native_date.h"
 #include "native_linebreak.h"
 #include "native_excel.h"
+#include "native_regulation.h"
 #include "../Objects/HwpObjects/CDHwpAction.h"
 
 
@@ -66,13 +67,13 @@ BOOL OnLoad(CHwpObject& hwp) {
  LPDISPATCH excelButton=toolbox.CreateToolBoxItemButtonEx(L"엑셀표 정리",_T(BUFS_EXCEL_CLEAN),STDTB_BTN,3);
  if(excelButton){numberGroup.InsertItem(-1,excelButton);excelButton->Release();}
 
- CXHncToolBox styleBox; styleBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERSTYLEBOX_UID),L"스타일"));
+ CXHncToolBox styleBox; styleBox.AttachDispatch(tab.InsertToolBox(0,_T(USERSTYLEBOX_UID),L"스타일"));
  CXHncToolBoxLayout styleLayout; styleLayout.AttachDispatch(styleBox.GetLayout(0));
  CXHncToolBoxGroup styleGroup; styleGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERSTYLEGROUP_UID),HFTBDT_GROUP_LARGEICON,1,2));
- LPDISPATCH styleButton=toolbox.CreateToolBoxItemButtonEx(L"스타일 관리",_T(BUFS_STYLE_COMPARE),STDTB_BTN,3);
- if(styleButton){styleGroup.InsertItem(-1,styleButton);styleButton->Release();}
  LPDISPATCH batchButton=toolbox.CreateToolBoxItemButtonEx(L"일괄처리",_T(BUFS_BATCH_OUTLINE),STDTB_BTN,3);
  if(batchButton){styleGroup.InsertItem(-1,batchButton);batchButton->Release();}
+ LPDISPATCH styleButton=toolbox.CreateToolBoxItemButtonEx(L"스타일 관리",_T(BUFS_STYLE_COMPARE),STDTB_BTN,3);
+ if(styleButton){styleGroup.InsertItem(-1,styleButton);styleButton->Release();}
  CXHncToolBoxGroup promptGroup;promptGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERPROMPTGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
  LPDISPATCH promptButton=toolbox.CreateToolBoxItemButtonEx(L"프롬프트 복사",_T(BUFS_PROMPT_COPY),STDTB_BTN,3);
  if(promptButton){promptGroup.InsertItem(-1,promptButton);promptButton->Release();}
@@ -80,7 +81,10 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(reportButton){promptGroup.InsertItem(-1,reportButton);reportButton->Release();}
  LPDISPATCH lineButton=toolbox.CreateToolBoxItemButtonEx(L"줄바꿈 정리",_T(BUFS_LINEBREAK),STDTB_BTN,3);
  if(lineButton){promptGroup.InsertItem(-1,lineButton);lineButton->Release();}
- CXHncToolBoxGroup logoGroup;logoGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERLOGOGROUP_UID),HFTBDT_GROUP_ROW_COL,1,1));
+ CXHncToolBoxGroup regulationGroup;regulationGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERREGULATIONGROUP_UID),HFTBDT_GROUP_ROW_COL,1,1));
+ LPDISPATCH regulationButton=toolbox.CreateToolBoxItemButtonEx(L"\uaddc\uc815\uba85 \uad04\ud638",_T(BUFS_REGULATION),STDTB_BTN,3);
+ if(regulationButton){regulationGroup.InsertItem(-1,regulationButton);regulationButton->Release();}
+ CXHncToolBoxGroup logoGroup;logoGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERLOGOGROUP_UID),HFTBDT_GROUP_LARGEICON,1,1));
  LPDISPATCH logoButton=toolbox.CreateToolBoxItemButtonEx(L"\ub85c\uace0 \uc0bd\uc785",_T(BUFS_INSERT_LOGO),STDTB_BTN,3);
  if(logoButton){logoGroup.InsertItem(-1,logoButton);logoButton->Release();}
 
@@ -702,6 +706,32 @@ BOOL OnDatePadded(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode:
 BOOL OnWeekdayAdd(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::AddWeekday);}
 BOOL OnWeekdayRemove(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::RemoveWeekday);}
 BOOL OnLineBreakCleanup(CHwpObject& hwp){return applyLineBreakCleanup(hwp);}
+
+BOOL OnRegulationWrap(CHwpObject& hwp){
+ BatchPosition start,end;bool changed=false,captured=false;
+ try{
+  if((hwp.get_SelectionMode()&0x0f)==3 || !batchSelected(hwp,start,end) || start.list!=end.list || start.para!=end.para) throw std::runtime_error("selection");
+  captured=true;
+  COleVariant raw(hwp.GetTextFile(L"TEXT",L"saveblock"));
+  if(raw.vt!=VT_BSTR || !raw.bstrVal) throw std::runtime_error("selection text");
+  std::wstring text(raw.bstrVal,SysStringLen(raw.bstrVal));
+  if(text.find_first_of(L"\r\n\t")!=std::wstring::npos || text.size()!=(size_t)(end.pos-start.pos)) throw std::runtime_error("complex selection");
+  std::vector<RegulationEdit> edits;if(!RegulationEdits(text,edits)) throw std::runtime_error("empty");
+  long delta=0;
+  for(const auto& edit:edits){
+   long begin=start.pos+(long)edit.start,finish=start.pos+(long)edit.end;
+   if(!batchSelectText(hwp,start.list,start.para,begin,finish)) throw std::runtime_error("select edit");
+   if(finish>begin){COleVariant current(hwp.GetTextFile(L"TEXT",L"saveblock"));if(current.vt!=VT_BSTR || !current.bstrVal || std::wstring(current.bstrVal,SysStringLen(current.bstrVal))!=text.substr(edit.start,edit.end-edit.start)) throw std::runtime_error("edit mismatch");if(!batchRun(hwp,L"Delete")) throw std::runtime_error("delete");changed=true;}
+   if(!captionInsertText(hwp,edit.value)) throw std::runtime_error("insert");
+   changed=true;delta+=(long)edit.value.size()-(long)(edit.end-edit.start);
+  }
+  batchSelectText(hwp,start.list,start.para,start.pos,end.pos+delta);
+  return TRUE;
+ }catch(CException* e){e->Delete();}catch(...){}
+ if(captured&&!changed){try{batchSelectText(hwp,start.list,start.para,start.pos,end.pos);}catch(CException* e){e->Delete();}catch(...){}}
+ MessageBoxW(GetForegroundWindow(),changed?L"괄호가 일부만 적용됐을 수 있습니다. 확인 후 필요하면 실행 취소해 주세요.":L"한 문단 또는 한 셀 안에서 규정명 글자만 선택해 주세요.",L"규정명 괄호",MB_OK|MB_ICONWARNING);
+ return FALSE;
+}
 
 BOOL OnCaptionApply(CHwpObject& hwp){
  BatchPosition start,end;bool captured=false,changed=false;

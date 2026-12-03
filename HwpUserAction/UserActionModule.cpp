@@ -32,6 +32,8 @@ CUserActionModule::CUserActionModule(void)
 	m_hToolBarBitmapLargeInactive = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_TOOLBAR_LARGE_INACTIVE), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
 	m_hBatchWand = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_BATCH_WAND), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
 	m_hBatchWandInactive = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_BATCH_WAND_INACTIVE), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+	m_hLogoIcon = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_LOGO_ICON), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
+	m_hLogoIconInactive = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_LOGO_ICON_INACTIVE), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
 	m_hBufsIcons = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_BUFS_ICONS), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
 	m_hBufsIconsInactive = (HBITMAP)::LoadImage(AfxGetResourceHandle(), MAKEINTRESOURCE(IDB_BUFS_ICONS_INACTIVE), IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
 
@@ -46,6 +48,8 @@ CUserActionModule::~CUserActionModule(void)
 	if (m_hBufsIconsInactive) ::DeleteObject(m_hBufsIconsInactive);
 	if (m_hBatchWand) ::DeleteObject(m_hBatchWand);
 	if (m_hBatchWandInactive) ::DeleteObject(m_hBatchWandInactive);
+	if (m_hLogoIcon) ::DeleteObject(m_hLogoIcon);
+	if (m_hLogoIconInactive) ::DeleteObject(m_hLogoIconInactive);
 
 	if (m_hToolBarBitmapNormal)
 
@@ -104,12 +108,17 @@ BOOL CUserActionModule::GetActionImage(IN LPCSTR szAction, IN UINT uState, OUT H
 		*lpnImageIndex = 64 + (i < 6 ? i : 8);
 		return *lphBitmap != nullptr;
 	}
-	if (!strcmp(BUFS_INSERT_LOGO, szAction) || !strcmp(BUFS_PICTURE_FIT, szAction) || !strcmp(BUFS_PICTURE_LEFT, szAction) || !strcmp(BUFS_PICTURE_RIGHT, szAction)) {
+	if (!strcmp(BUFS_INSERT_LOGO, szAction)) {
+        *lphBitmap = (uState & DFCS_INACTIVE) ? m_hLogoIconInactive : m_hLogoIcon;
+        *lpnImageIndex = 64;
+        return *lphBitmap != nullptr;
+    }
+	if (!strcmp(BUFS_PICTURE_FIT, szAction) || !strcmp(BUFS_PICTURE_LEFT, szAction) || !strcmp(BUFS_PICTURE_RIGHT, szAction)) {
         *lphBitmap = (uState & DFCS_INACTIVE) ? m_hBufsIconsInactive : m_hBufsIcons;
         *lpnImageIndex = 65;
         return *lphBitmap != nullptr;
     }
-	if (!strcmp(BUFS_AUTO_RIGHT_TAB, szAction) || !strcmp(BUFS_DOTTED_TAB, szAction)) {
+	if (!strcmp(BUFS_AUTO_RIGHT_TAB, szAction) || !strcmp(BUFS_DOTTED_TAB, szAction) || !strcmp(BUFS_REGULATION, szAction)) {
         *lphBitmap = (uState & DFCS_INACTIVE) ? m_hBufsIconsInactive : m_hBufsIcons;
         *lpnImageIndex = 64 + 5;
         return *lphBitmap != nullptr;
