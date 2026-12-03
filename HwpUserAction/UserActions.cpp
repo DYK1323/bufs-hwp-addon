@@ -97,6 +97,12 @@ BOOL OnLoad(CHwpObject& hwp) {
  CXHncToolBoxGroup tabGroup;tabGroup.AttachDispatch(tabLayout.InsertGroup(-1,_T(USERTABGROUP_UID),HFTBDT_GROUP_ROW_COL,2,1));
  LPDISPATCH autoTab=toolbox.CreateToolBoxItemButtonEx(L"\uc624\ub978\ucabd \uc790\ub3d9\ud0ed",_T(BUFS_AUTO_RIGHT_TAB),STDTB_BTN,3);if(autoTab){tabGroup.InsertItem(-1,autoTab);autoTab->Release();}
  LPDISPATCH dottedTab=toolbox.CreateToolBoxItemButtonEx(L"\ubaa9\ucc28\u22ef\u22ef1",_T(BUFS_DOTTED_TAB),STDTB_BTN,3);if(dottedTab){tabGroup.InsertItem(-1,dottedTab);dottedTab->Release();}
+ CXHncToolBox pictureBox;pictureBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERPICTUREBOX_UID),L"\uadf8\ub9bc"));
+ CXHncToolBoxLayout pictureLayout;pictureLayout.AttachDispatch(pictureBox.GetLayout(0));
+ CXHncToolBoxGroup pictureGroup;pictureGroup.AttachDispatch(pictureLayout.InsertGroup(-1,_T(USERPICTUREGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
+ const wchar_t* pictureLabels[]={L"\uadf8\ub9bc \uc140 \ub9de\ucda4",L"\uc67c\ucabd 90\ub3c4",L"\uc624\ub978\ucabd 90\ub3c4"};
+ const wchar_t* pictureIds[]={_T(BUFS_PICTURE_FIT),_T(BUFS_PICTURE_LEFT),_T(BUFS_PICTURE_RIGHT)};
+ for(int i=0;i<3;++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(pictureLabels[i],pictureIds[i],STDTB_BTN,3);if(b){pictureGroup.InsertItem(-1,b);b->Release();}}
  return TRUE;
 
 }
@@ -689,6 +695,7 @@ bool captionAutoNumberType(CDHwpCtrlCode& object,long expected){
 }
 
 #include "native_logo.inc"
+#include "native_picture_fit.inc"
 BOOL OnDateKorean(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Korean);}
 BOOL OnDateDot(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Dot);}
 BOOL OnDatePadded(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::Padded);}

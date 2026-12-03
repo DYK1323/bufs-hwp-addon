@@ -104,7 +104,7 @@ BOOL CUserActionModule::GetActionImage(IN LPCSTR szAction, IN UINT uState, OUT H
 		*lpnImageIndex = 64 + (i < 6 ? i : 8);
 		return *lphBitmap != nullptr;
 	}
-	if (!strcmp(BUFS_INSERT_LOGO, szAction)) {
+	if (!strcmp(BUFS_INSERT_LOGO, szAction) || !strcmp(BUFS_PICTURE_FIT, szAction) || !strcmp(BUFS_PICTURE_LEFT, szAction) || !strcmp(BUFS_PICTURE_RIGHT, szAction)) {
         *lphBitmap = (uState & DFCS_INACTIVE) ? m_hBufsIconsInactive : m_hBufsIcons;
         *lpnImageIndex = 65;
         return *lphBitmap != nullptr;

@@ -107,3 +107,6 @@ BOOL Pick14(CHwpObject&);
 BOOL Pick15(CHwpObject&);
 
 BOOL OnInsertLogo(CHwpObject& hwp);
+BOOL OnPictureFit(CHwpObject& hwp);
+BOOL OnPictureLeft(CHwpObject& hwp);
+BOOL OnPictureRight(CHwpObject& hwp);
