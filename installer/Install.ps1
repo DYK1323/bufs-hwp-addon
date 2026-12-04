@@ -5,6 +5,18 @@ Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Windows.Forms
 Import-Module (Join-Path $PSScriptRoot 'Autotext.psm1') -Force
 function Notify([string]$message,[string]$title='BUFS 설치') { [void][Windows.Forms.MessageBox]::Show($message,$title,'OK','Information') }
+function Test-RequiredRuntime {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry32)
+    try {
+        $key = $base.OpenSubKey('SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86')
+        if (-not $key) { return $false }
+        try {
+            if ($key.GetValue('Installed', 0) -ne 1) { return $false }
+            $version = [version](([string]$key.GetValue('Version', '')).TrimStart([char[]]'vV'))
+            return $version -ge [version]'14.44.35211.0'
+        } catch { return $false } finally { $key.Dispose() }
+    } finally { $base.Dispose() }
+}
 function Confirm-HwpClosed {
     $processes = @(Get-Process -Name Hwp -ErrorAction SilentlyContinue)
     if ($processes.Count -eq 0) { return $true }
@@ -39,6 +51,12 @@ $regName='BUFS에디터'
 $created=[System.Collections.Generic.List[string]]::new()
 $backups=$null; $oldReg=$null; $regHadValue=$false; $regWritten=$false; $dllWritten=$false; $idoWritten=$false
 try {
+    if (-not (Test-RequiredRuntime)) {
+        $runtimePath = Join-Path $root 'runtime\VC_redist.x86.exe'
+        $runtimeLocation = if (Test-Path -LiteralPath $runtimePath -PathType Leaf) { $runtimePath } else { 'https://aka.ms/vc14/vc_redist.x86.exe' }
+        [void][Windows.Forms.MessageBox]::Show("이 추가기능에는 Microsoft Visual C++ 재배포 가능 패키지(x86)가 필요합니다.`n`n아래 파일을 실행해 설치한 다음 Install.cmd를 다시 실행해 주세요.`n$runtimeLocation`n`n설치 중 관리자 권한 확인이 나타날 수 있습니다.", '필수 구성 요소 설치', 'OK', 'Information')
+        return
+    }
     if (-not (Confirm-HwpClosed)) { return }
     if(-not (Test-Path -LiteralPath $sourceDll -PathType Leaf)) { throw '설치 DLL이 없습니다. 먼저 빌드 또는 설치 패키지를 확인해 주세요.' }
     $merge=$null
