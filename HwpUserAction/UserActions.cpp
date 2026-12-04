@@ -66,6 +66,11 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(figureNumber){numberGroup.InsertItem(-1,figureNumber);figureNumber->Release();}
  LPDISPATCH excelButton=toolbox.CreateToolBoxItemButtonEx(L"엑셀표 정리",_T(BUFS_EXCEL_CLEAN),STDTB_BTN,3);
  if(excelButton){numberGroup.InsertItem(-1,excelButton);excelButton->Release();}
+ CXHncToolBoxGroup marginGroup;marginGroup.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERMARGINGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
+ const wchar_t* marginLabels[]={L"\uc5ec\ubc31 \uc124\uc815",L"\uc5ec\ubc31 \uc81c\uac70"};
+ const wchar_t* marginIds[]={_T(BUFS_MARGIN_APPLY),_T(BUFS_MARGIN_CLEAR)};
+ for(int i=0;i<2;++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(marginLabels[i],marginIds[i],STDTB_BTN,3);if(b){marginGroup.InsertItem(-1,b);b->Release();}}
+
 
  CXHncToolBox styleBox; styleBox.AttachDispatch(tab.InsertToolBox(0,_T(USERSTYLEBOX_UID),L"스타일"));
  CXHncToolBoxLayout styleLayout; styleLayout.AttachDispatch(styleBox.GetLayout(0));
@@ -671,27 +676,7 @@ BOOL applyLineBreakCleanup(CHwpObject& hwp){
  }catch(CException* error){error->Delete();}catch(...){}
  MessageBoxW(GetForegroundWindow(),changed?L"작업이 일부 진행된 뒤 중단됐습니다. 필요하면 실행 취소해 주세요.":L"선택한 글자 또는 셀 범위를 확인하지 못했습니다. 표나 그림을 제외한 글자를 선택해 주세요.",L"줄바꿈 정리",MB_OK|MB_ICONWARNING);return FALSE;
 }
-bool captionNumberType(CDHwpCtrlCode& control,long expected){
- CDHwpParameterSet props(control.get_Properties());if(!props.m_lpDispatch)return false;
- COleVariant value(props.Item(L"NumberingType"));if(value.vt==VT_EMPTY||value.vt==VT_NULL)return false;value.ChangeType(VT_I4);
- if(value.lVal!=expected){COleVariant replacement(expected);props.SetItem(L"NumberingType",replacement);control.put_Properties(props);}
- CDHwpParameterSet verify(control.get_Properties());if(!verify.m_lpDispatch)return false;
- COleVariant after(verify.Item(L"NumberingType"));if(after.vt==VT_EMPTY||after.vt==VT_NULL)return false;after.ChangeType(VT_I4);return after.lVal==expected;
-}
-bool captionAutoNumberType(CDHwpCtrlCode& object,long expected){
- for(int direction=0;direction<2;++direction){
-  CComPtr<IDispatch> next;next.Attach(direction?object.get_Prev():object.get_Next());
-  for(int i=0;i<8&&next;++i){
-   CDHwpCtrlCode ctrl;ctrl.AttachDispatch(next.Detach());CStringW id=ctrl.get_CtrlID();
-   if(id==L"atno"){
-    CDHwpParameterSet props(ctrl.get_Properties());if(!props.m_lpDispatch)return false;COleVariant old(props.Item(L"NumType"));if(old.vt==VT_EMPTY||old.vt==VT_NULL)return false;old.ChangeType(VT_I4);
-    return old.lVal==expected;
-   }
-   next.Attach(direction?ctrl.get_Prev():ctrl.get_Next());
-  }
- }
- return false;
-}
+
 }
 
 #include "native_logo.inc"
@@ -733,19 +718,47 @@ BOOL OnRegulationWrap(CHwpObject& hwp){
  return FALSE;
 }
 
-BOOL OnCaptionApply(CHwpObject& hwp){
- BatchPosition start,end;bool captured=false,changed=false;
- auto restore=[&](){if(!captured)return;try{batchRun(hwp,L"Cancel");if(hwp.SetPos(start.list,start.para,start.pos))hwp.SelectText(start.para,start.pos,end.para,end.pos);}catch(CException* e){e->Delete();}catch(...){}};
- auto fail=[&](const wchar_t* reason){restore();std::wstring message=reason;if(changed)message+=L"\n\n제목 원문은 남겨두었습니다. 개체 설정 또는 캡션이 일부 변경되었을 수 있으니 문서를 확인하고 필요하면 실행 취소해 주세요.";MessageBoxW(nullptr,message.c_str(),L"캡션 원클릭",MB_OK|MB_ICONWARNING);return FALSE;};
+namespace {
+BOOL applyObjectMargins(CHwpObject& hwp,bool clear){
  try{
-  if((hwp.get_SelectionMode()&0x0f)==3||!batchSelected(hwp,start,end)||start.list!=end.list||start.para!=end.para)return fail(L"표나 그림 바로 위 캡션 제목 한 줄만 선택해 주세요.");
-  captured=true;CComPtr<IDispatch> selectedCtrl;selectedCtrl.Attach(hwp.get_CurSelectedCtrl());if(selectedCtrl)return fail(L"제목 텍스트만 선택해 주세요.");
+  CComPtr<IDispatch> selected;selected.Attach(hwp.get_CurSelectedCtrl());
+  if(!selected){if(!batchInTable(hwp)||!batchRun(hwp,L"SelectCtrlReverse"))throw std::runtime_error("no object");selected.Attach(hwp.get_CurSelectedCtrl());}
+  if(!selected)throw std::runtime_error("no object");
+  CDHwpCtrlCode ctrl;ctrl.AttachDispatch(selected.Detach());std::wstring id=static_cast<LPCWSTR>(ctrl.get_CtrlID()),desc=static_cast<LPCWSTR>(ctrl.get_UserDesc());std::transform(desc.begin(),desc.end(),desc.begin(),towlower);
+  const bool table=id==L"tbl"||desc.find(L"table")!=std::wstring::npos||desc.find(L"\ud45c")!=std::wstring::npos;
+  const bool picture=id==L"pic"||id==L"pict"||id==L"img"||desc.find(L"picture")!=std::wstring::npos||desc.find(L"image")!=std::wstring::npos||desc.find(L"\uadf8\ub9bc")!=std::wstring::npos;
+  if((!table&&!picture)||!ApplyNativeObjectMargins(hwp,ActiveNativePreset(),clear,table))throw std::runtime_error("margin apply failed");
+  return TRUE;
+ }catch(CException* e){e->Delete();}catch(...){}
+ MessageBoxW(GetForegroundWindow(),L"\ud45c \ub610\ub294 \uadf8\ub9bc\uc744 \uc120\ud0dd\ud558\uac70\ub098 \ud45c \uc140 \uc548\uc5d0 \ucee4\uc11c\ub97c \ub450\uace0 \ub2e4\uc2dc \uc2e4\ud589\ud574 \uc8fc\uc138\uc694.",L"\ubc14\uae65 \uc5ec\ubc31",MB_OK|MB_ICONWARNING);return FALSE;
+}
+}
+BOOL OnMarginApply(CHwpObject& hwp){return applyObjectMargins(hwp,false);}
+BOOL OnMarginClear(CHwpObject& hwp){return applyObjectMargins(hwp,true);}
+
+BOOL OnCaptionApply(CHwpObject& hwp){
+ BatchPosition start,end,originalEnd;bool captured=false,changed=false;
+ auto restore=[&](){if(!captured)return;try{batchRun(hwp,L"Cancel");if(hwp.SetPos(start.list,start.para,start.pos))hwp.SelectText(start.para,start.pos,originalEnd.para,originalEnd.pos);}catch(CException* e){e->Delete();}catch(...){}};
+ auto fail=[&](const wchar_t* reason){restore();std::wstring message=reason;if(changed)message+=L"\n\n\uc81c\ubaa9\uc744 \uc798\ub77c\ub0b8 \ud6c4 \uc911\ub2e8\ub410\uc2b5\ub2c8\ub2e4. \ud544\uc694\ud558\uba74 \uc2e4\ud589 \ucde8\uc18c\ub85c \ubcf5\uc6d0\ud574 \uc8fc\uc138\uc694.";MessageBoxW(nullptr,message.c_str(),L"\ucea1\uc158 \uc6d0\ud074\ub9ad",MB_OK|MB_ICONWARNING);return FALSE;};
+ try{
+  if((hwp.get_SelectionMode()&0x0f)==3||!batchSelected(hwp,start,end)||start.list!=end.list)return fail(L"\ud45c\ub098 \uadf8\ub9bc \ubc14\ub85c \uc704 \ucea1\uc158 \uc81c\ubaa9 \ud55c \uc904\ub9cc \uc120\ud0dd\ud574 \uc8fc\uc138\uc694.");
+  originalEnd=end;captured=true;
+  // Selecting a complete line can include the following paragraph boundary.
+  if(start.para!=end.para){
+   if(end.para!=start.para+1 || end.pos!=0)return fail(L"\ucea1\uc158 \uc81c\ubaa9 \ud55c \ubb38\ub2e8\ub9cc \uc120\ud0dd\ud574 \uc8fc\uc138\uc694.");
+   long origin=0;std::wstring paragraph;
+   if(!batchInlineOrigin(hwp,start.list,start.para,origin)||!batchParagraph(hwp,start.list,start.para,paragraph)||start.pos<origin)return fail(L"\ucea1\uc158 \uc81c\ubaa9 \uc704\uce58\ub97c \ud655\uc778\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+   end.para=start.para;end.pos=origin+static_cast<long>(paragraph.size());
+   if(end.pos<=start.pos||!batchSelectText(hwp,start.list,start.para,start.pos,end.pos))return fail(L"\ucea1\uc158 \uc81c\ubaa9\uc744 \ub2e4\uc2dc \uc120\ud0dd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+  }
+  CComPtr<IDispatch> selectedCtrl;selectedCtrl.Attach(hwp.get_CurSelectedCtrl());if(selectedCtrl)return fail(L"제목 텍스트만 선택해 주세요.");
   COleVariant selectionXml(hwp.GetTextFile(L"HWPML2X",L"saveblock"));if(selectionXml.vt!=VT_BSTR||!selectionXml.bstrVal)return fail(L"선택 영역을 확인하지 못했습니다.");
   std::wstring selectedXml(selectionXml.bstrVal,SysStringLen(selectionXml.bstrVal));if(std::regex_search(selectedXml,std::wregex(L"<(?:TABLE|PICTURE)(?:\\s|>)",std::regex::icase)))return fail(L"개체를 제외하고 제목 텍스트만 선택해 주세요.");
   COleVariant value(hwp.GetTextFile(L"TEXT",L"saveblock"));std::wstring source=value.vt==VT_BSTR&&value.bstrVal?std::wstring(value.bstrVal,SysStringLen(value.bstrVal)):L"";
   NativeCaptionParts parts;if(!ParseNativeCaption(source,parts))return fail(L"표 또는 그림과 번호가 포함된 캡션 제목을 인식하지 못했습니다.");
   auto styleSet=LoadNativeStyleSet();std::vector<BatchDocStyle> styles;bool stylesRead=batchStyles(hwp,styles);
-  batchRun(hwp,L"Cancel");if(!hwp.SetPos(end.list,end.para,end.pos))return fail(L"제목 위치를 확인하지 못했습니다.");
+  if(!batchRun(hwp,L"Cut"))return fail(L"\uc81c\ubaa9\uc744 \uc798\ub77c\ub0b4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+  changed=true;captured=false;batchRun(hwp,L"Cancel");
   CComPtr<IDispatch> target;std::wstring kind;
   for(int i=0;i<8;++i){bool moved=batchRun(hwp,L"MoveDown");batchRun(hwp,L"SelectCtrlReverse");CComPtr<IDispatch> candidate;candidate.Attach(hwp.get_CurSelectedCtrl());
    if(candidate){CDHwpCtrlCode ctrl;ctrl.AttachDispatch(candidate.Detach());std::wstring id=static_cast<LPCWSTR>(ctrl.get_CtrlID()),desc=static_cast<LPCWSTR>(ctrl.get_UserDesc());std::transform(desc.begin(),desc.end(),desc.begin(),towlower);
@@ -755,26 +768,14 @@ BOOL OnCaptionApply(CHwpObject& hwp){
    batchRun(hwp,L"Cancel");if(!moved)break;
   }
   if(!target)return fail(L"아래에서 표 또는 그림을 찾지 못했습니다.");
-  COleVariant objectXml(hwp.GetTextFile(L"HWPML2X",L"saveblock"));if(objectXml.vt!=VT_BSTR||!objectXml.bstrVal)return fail(L"대상 개체와 기존 캡션을 확인하지 못했습니다.");
-  CComPtr<IXMLDOMDocument> document;if(FAILED(document.CoCreateInstance(__uuidof(DOMDocument60)))||!document)return fail(L"대상 개체를 확인하지 못했습니다.");document->put_async(VARIANT_FALSE);document->put_resolveExternals(VARIANT_FALSE);document->put_validateOnParse(VARIANT_FALSE);VARIANT_BOOL valid=VARIANT_FALSE;if(FAILED(document->loadXML(objectXml.bstrVal,&valid))||valid!=VARIANT_TRUE)return fail(L"대상 개체를 확인하지 못했습니다.");
-  std::wstring xml(objectXml.bstrVal,SysStringLen(objectXml.bstrVal));if(!std::regex_search(xml,std::wregex(kind==L"표"?L"<TABLE(?:\\s|>)":L"<PICTURE(?:\\s|>)",std::regex::icase)))return fail(L"선택한 개체의 내용을 확인하지 못했습니다.");
-  if(std::regex_search(xml,std::wregex(L"<CAPTION(?:\\s|>)",std::regex::icase)))return fail(L"이 개체에는 이미 캡션이 있습니다. 기존 캡션은 변경하지 않았습니다.");
-  CDHwpCtrlCode ctrl;ctrl.AttachDispatch(target.Detach());changed=true;
-  if(!captionNumberType(ctrl,parts.kind==L"그림"?1:2))return fail(L"개체의 번호 종류를 설정하거나 확인하지 못했습니다.");
-  if(!batchRun(hwp,L"ShapeObjCaption"))return fail(L"캡션을 만들지 못했습니다.");
+  if(kind!=parts.kind)return fail(L"\uc81c\ubaa9 \uc544\ub798\uc5d0\uc11c \uac19\uc740 \uc885\ub958\uc758 \uac1c\uccb4\ub97c \ucc3e\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+  if(!batchRun(hwp,L"ShapeObjCaption"))return fail(L"\ucea1\uc158\uc744 \ub9cc\ub4e4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   batchRun(hwp,L"CaptionPosTop");
-  if(!captionAutoNumberType(ctrl,parts.kind==L"그림"?3:4))return fail(L"생성된 캡션의 자동번호 종류를 확인하지 못했습니다.");
-  CComPtr<IDispatch> captionPosition;captionPosition.Attach(hwp.GetPosBySet());if(!captionPosition)return fail(L"생성된 캡션 위치를 확인하지 못했습니다.");
-  BatchPosition cap;hwp.GetPos(&cap.list,&cap.para,&cap.pos);std::wstring captionText;if(!batchParagraph(hwp,cap.list,cap.para,captionText)||!hwp.SetPosBySet(captionPosition))return fail(L"캡션 기본 표기를 확인하지 못했습니다.");
-  const int labelLength=captionText.rfind(L"그림 ",0)==0?3:captionText.rfind(L"표 ",0)==0?2:0;if(!labelLength)return fail(L"캡션 기본 표기가 예상과 달라 원문을 변경하지 않았습니다.");
-  if(!batchRun(hwp,L"DeleteBack")||!captionInsertText(hwp,parts.suffix)||!batchRun(hwp,L"MoveLineBegin"))return fail(L"캡션 뒷부분을 조립하지 못했습니다.");
-  for(int i=0;i<labelLength;++i)if(!batchRun(hwp,L"Delete"))return fail(L"캡션 기본 표기를 바꾸지 못했습니다.");
-  if(!captionInsertText(hwp,parts.prefix))return fail(L"캡션 앞부분을 조립하지 못했습니다.");
+  const int labelLength=kind==L"\uadf8\ub9bc"?3:2;
+  if(!batchRun(hwp,L"DeleteBack")||(!parts.suffix.empty()&&!captionInsertText(hwp,parts.suffix))||!batchRun(hwp,L"MoveLineBegin"))return fail(L"\ucea1\uc158 \ub4b7\ubd80\ubd84\uc744 \uc870\ub9bd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+  for(int i=0;i<labelLength;++i)if(!batchRun(hwp,L"Delete"))return fail(L"\ucea1\uc158 \uae30\ubcf8 \ud45c\uae30\ub97c \ubc14\afb8\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
+  if(!parts.prefix.empty()&&!captionInsertText(hwp,parts.prefix))return fail(L"\ucea1\uc158 \uc55e\ubd80\ubd84\uc744 \uc870\ub9bd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   bool styleApplied=false;if(stylesRead){for(const auto& entry:styleSet.paragraphEntries)if(entry.captionStyle){if(const auto* match=batchResolve(styles,entry.name)){styleApplied=batchApplyStyle(hwp,match->id);break;}}}
-  batchRun(hwp,L"Cancel");if(!hwp.SetPos(start.list,start.para,start.pos)||!hwp.SelectText(start.para,start.pos,end.para,end.pos))return fail(L"원래 제목 위치를 다시 선택하지 못했습니다.");
-  BatchPosition checkStart,checkEnd;if(!batchSelected(hwp,checkStart,checkEnd)||std::tie(checkStart.list,checkStart.para,checkStart.pos,checkEnd.list,checkEnd.para,checkEnd.pos)!=std::tie(start.list,start.para,start.pos,end.list,end.para,end.pos))return fail(L"원래 제목의 선택 범위가 달라져 삭제하지 않았습니다.");
-  COleVariant check(hwp.GetTextFile(L"TEXT",L"saveblock"));if(check.vt!=VT_BSTR||!check.bstrVal||std::wstring(check.bstrVal,SysStringLen(check.bstrVal))!=source)return fail(L"원래 제목이 달라져 삭제하지 않았습니다.");
-  if(!batchRun(hwp,L"Delete"))return fail(L"캡션은 만들었지만 원래 제목을 삭제하지 못했습니다.");captured=false;
   if(!styleApplied)MessageBoxW(nullptr,L"캡션은 만들었지만 캡션 스타일을 적용하지 못했습니다. 문서와 스타일 설정을 확인해 주세요.",L"캡션 원클릭",MB_OK|MB_ICONWARNING);return TRUE;
  }catch(CException* e){e->Delete();}catch(...){}
  return fail(L"캡션 처리 중 오류가 발생했습니다.");

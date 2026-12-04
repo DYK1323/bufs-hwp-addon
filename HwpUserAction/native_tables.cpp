@@ -329,3 +329,14 @@ bool NativeExcelFormat(CHwpObject& hwp,int step){
   }
  }catch(CException* e){e->Delete();}catch(...){}return false;
 }
+
+BOOL ApplyNativeObjectMargins(CHwpObject& hwp,const NativePreset& p,bool clear,bool table){
+ try{
+  return Action(hwp,table?L"TablePropertyDialog":L"ShapeObjDialog",[&](CDHwpParameterSet& set){
+   Put(set,L"OutsideMarginLeft",clear?0:Unit(p.outsideLeft));
+   Put(set,L"OutsideMarginRight",clear?0:Unit(p.outsideRight));
+   Put(set,L"OutsideMarginTop",clear?0:Unit(p.outsideTop));
+   Put(set,L"OutsideMarginBottom",clear?0:Unit(p.outsideBottom));
+  })?TRUE:FALSE;
+ }catch(CException* e){e->Delete();}catch(...){}return FALSE;
+}

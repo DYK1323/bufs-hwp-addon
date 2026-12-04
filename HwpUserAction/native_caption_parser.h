@@ -15,6 +15,13 @@ inline bool ParseNativeCaption(const std::wstring& input, NativeCaptionParts& pa
  size_t numberEnd=std::wstring::npos;
  if(closing){
   if(numberStart>=close)return false;std::wstring numberText=input.substr(numberStart,close-numberStart);
+  // A selected HWP auto-number control may be omitted from plain-text export.
+  // Preserve the chapter prefix and insert the newly created caption number after it.
+  static const std::wregex placeholder(L"^[0-9]+(?:[.\\-][0-9]+)*-[ \\t]*$");
+  if(numberStart!=kindEnd && std::regex_match(numberText,placeholder)){
+   size_t dash=input.find_last_not_of(L" \t",close-1);
+   parts.prefix=input.substr(0,dash+1);parts.number.clear();parts.suffix=input.substr(dash+1);return true;
+  }
   static const std::wregex numeric(L"^(-?[0-9]+(?:[.\\-][0-9]+)*)[ \\t]*$");
   std::wsmatch match;if(!std::regex_match(numberText,match,numeric))return false;
   if(numberStart==kindEnd&&input[numberStart]!=L'-')return false;numberEnd=numberStart+match.length(1);

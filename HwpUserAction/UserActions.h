@@ -111,3 +111,6 @@ BOOL OnPictureFit(CHwpObject& hwp);
 BOOL OnPictureLeft(CHwpObject& hwp);
 BOOL OnPictureRight(CHwpObject& hwp);
 BOOL OnRegulationWrap(CHwpObject& hwp);
+
+BOOL OnMarginApply(CHwpObject& hwp);
+BOOL OnMarginClear(CHwpObject& hwp);

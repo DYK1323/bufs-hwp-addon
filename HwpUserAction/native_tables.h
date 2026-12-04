@@ -10,3 +10,5 @@ void SetNativeTableTestMode(bool enabled);
 std::wstring NativeTableLastError();
 
 bool NativeExcelFormat(CHwpObject& hwp, int step);
+
+BOOL ApplyNativeObjectMargins(CHwpObject& hwp, const NativePreset& preset, bool clear, bool table);
