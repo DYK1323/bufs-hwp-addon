@@ -13,7 +13,7 @@ std::wstring jsonQuote(const std::wstring& s){std::wstring out=L"\"";for(auto c:
 int main(){
  if(hwpRunning()){fprintf(stderr,"Hwp is already running; test skipped.\n");return 2;}
  if(!AfxWinInit(GetModuleHandleW(nullptr),nullptr,GetCommandLineW(),0)||FAILED(CoInitialize(nullptr)))return 1;
- wchar_t temp[MAX_PATH];GetTempPathW(MAX_PATH,temp);std::wstring root=std::wstring(temp)+L"bufs-batch-test-"+std::to_wstring(GetCurrentProcessId());CreateDirectoryW(root.c_str(),nullptr);std::wstring dir=root+L"\\BUFS-HWP-Editor";CreateDirectoryW(dir.c_str(),nullptr);SetEnvironmentVariableW(L"APPDATA",root.c_str());
+ wchar_t temp[MAX_PATH];GetTempPathW(MAX_PATH,temp);std::wstring root=std::wstring(temp)+L"bufs-batch-test-"+std::to_wstring(GetCurrentProcessId());CreateDirectoryW(root.c_str(),nullptr);std::wstring dir=root+L"\\BUFS-HWP-Addon";CreateDirectoryW(dir.c_str(),nullptr);SetEnvironmentVariableW(L"APPDATA",root.c_str());
  CHwpObject hwp;bool created=false;int rc=1;
  try{
   if(!hwp.CreateDispatch(L"HWPFrame.HwpObject"))throw std::runtime_error("CreateDispatch");created=true;

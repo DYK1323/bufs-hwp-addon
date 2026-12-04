@@ -14,7 +14,7 @@ class NativeStyleSettingsRoundTrip(unittest.TestCase):
     def test_python_and_native_round_trip(self):
         executable = Path(__file__).resolve().parents[2] / 'test-output/native-style-step1/style_model_test.exe'
         with tempfile.TemporaryDirectory() as temporary:
-            folder = Path(temporary) / 'BUFS-HWP-Editor'
+            folder = Path(temporary) / 'BUFS-HWP-Addon'
             folder.mkdir()
             path = folder / 'style-sets.json'
             previous = app.STYLE_SETS_FILE

@@ -25,12 +25,15 @@
 #pragma comment(lib,"comdlg32.lib")
 #pragma comment(lib,"comctl32.lib")
 
-BOOL OnInitialLoad(CHwpObject&) { NativePresetNames(); InitializeNativeStyleSets(); if(!InitializeNativeTitleBoxTemplate()) MessageBoxW(nullptr,L"기본 대제목 번호박스 양식을 사용자 설정 폴더에 만들지 못했습니다.",L"BUFS 추가기능",MB_OK|MB_ICONWARNING); return TRUE; }
+#include "native_diag.h"
+
+BOOL OnInitialLoad(CHwpObject&) { DiagStage()=L"표 설정 읽기"; NativePresetNames(); DiagStage()=L"스타일 설정 만들기"; InitializeNativeStyleSets(); DiagStage()=L"번호박스 양식 만들기"; if(!InitializeNativeTitleBoxTemplate()) MessageBoxW(nullptr,L"기본 대제목 번호박스 양식을 사용자 설정 폴더에 만들지 못했습니다.",L"BUFS 추가기능",MB_OK|MB_ICONWARNING); return TRUE; }
 
 BOOL OnLoad(CHwpObject& hwp) {
 
  CXHwpWindows windows; CXHwpWindow window; CXHwpToolbarLayout layout;
 
+ DiagStage()=L"창 정보";
  windows.AttachDispatch(hwp.get_XHwpWindows(),TRUE);
 
  window.AttachDispatch(windows.get_Active_XHwpWindow(),TRUE);
@@ -38,10 +41,12 @@ BOOL OnLoad(CHwpObject& hwp) {
  layout.AttachDispatch(window.get_XHwpToolbarLayout(),TRUE);
 
  CStringW layoutPath; layoutPath.Format(L"%s\\%lu", _T(USERACTION_SERIALIZE_PATH), GetCurrentProcessId());
+ DiagStage()=L"도구상자 저장 경로";
  layout.ChangeSerializePath(layoutPath);
 
  if(!layout.IsNewSerializePath()) return TRUE;
 
+ DiagStage()=L"BUFS 탭 만들기";
  CXHncToolBoxToolbar toolbox; toolbox.AttachDispatch(layout.GetToolBoxToolBar());
 
  CXHncToolBoxTab tab; tab.AttachDispatch(toolbox.InsertToolBoxTab(-1,_T(USERTOOLBOXTAB_UID),L"BUFS"));
@@ -72,6 +77,7 @@ BOOL OnLoad(CHwpObject& hwp) {
  for(int i=0;i<2;++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(marginLabels[i],marginIds[i],STDTB_BTN,3);if(b){marginGroup.InsertItem(-1,b);b->Release();}}
 
 
+ DiagStage()=L"스타일 묶음";
  CXHncToolBox styleBox; styleBox.AttachDispatch(tab.InsertToolBox(0,_T(USERSTYLEBOX_UID),L"스타일"));
  CXHncToolBoxLayout styleLayout; styleLayout.AttachDispatch(styleBox.GetLayout(0));
  CXHncToolBoxGroup styleGroup; styleGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERSTYLEGROUP_UID),HFTBDT_GROUP_LARGEICON,1,2));
@@ -89,6 +95,7 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(logoButton){logoGroup.InsertItem(-1,logoButton);logoButton->Release();}
 
 
+ DiagStage()=L"날짜 묶음";
  CXHncToolBox dateBox;dateBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERDATEBOX_UID),L"날짜·요일"));
  CXHncToolBoxLayout dateLayout;dateLayout.AttachDispatch(dateBox.GetLayout(0));
  CXHncToolBoxGroup dateGroup;dateGroup.AttachDispatch(dateLayout.InsertGroup(-1,_T(USERDATEGROUP_UID),HFTBDT_GROUP_ROW_COL,3,2));
@@ -96,12 +103,14 @@ BOOL OnLoad(CHwpObject& hwp) {
  const wchar_t* dateIds[]={_T(BUFS_DATE_KOREAN),_T(BUFS_DATE_DOT),_T(BUFS_DATE_PADDED),_T(BUFS_WEEKDAY_ADD),_T(BUFS_WEEKDAY_REMOVE)};
  for(int i=0;i<5;++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(dateLabels[i],dateIds[i],STDTB_BTN,3);if(b){dateGroup.InsertItem(-1,b);b->Release();}}
 
+ DiagStage()=L"문단 탭 묶음";
  CXHncToolBox tabBox;tabBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERTABBOX_UID),L"\ubb38\ub2e8 \ud0ed"));
  CXHncToolBoxLayout tabLayout;tabLayout.AttachDispatch(tabBox.GetLayout(0));
  CXHncToolBoxGroup tabGroup;tabGroup.AttachDispatch(tabLayout.InsertGroup(-1,_T(USERTABGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
  LPDISPATCH autoTab=toolbox.CreateToolBoxItemButtonEx(L"\uc624\ub978\ucabd \uc790\ub3d9\ud0ed",_T(BUFS_AUTO_RIGHT_TAB),STDTB_BTN,3);if(autoTab){tabGroup.InsertItem(-1,autoTab);autoTab->Release();}
  LPDISPATCH dottedTab=toolbox.CreateToolBoxItemButtonEx(L"\ubaa9\ucc28\u22ef\u22ef1",_T(BUFS_DOTTED_TAB),STDTB_BTN,3);if(dottedTab){tabGroup.InsertItem(-1,dottedTab);dottedTab->Release();}
  LPDISPATCH regulationButton=toolbox.CreateToolBoxItemButtonEx(L"\uaddc\uc815\uba85 \uad04\ud638",_T(BUFS_REGULATION),STDTB_BTN,3);if(regulationButton){tabGroup.InsertItem(-1,regulationButton);regulationButton->Release();}
+ DiagStage()=L"그림 묶음";
  CXHncToolBox pictureBox;pictureBox.AttachDispatch(tab.InsertToolBox(-1,_T(USERPICTUREBOX_UID),L"\uadf8\ub9bc"));
  CXHncToolBoxLayout pictureLayout;pictureLayout.AttachDispatch(pictureBox.GetLayout(0));
  CXHncToolBoxGroup pictureGroup;pictureGroup.AttachDispatch(pictureLayout.InsertGroup(-1,_T(USERPICTUREGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));

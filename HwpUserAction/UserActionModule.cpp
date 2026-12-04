@@ -2,6 +2,7 @@
 
 #include "resource.h"
 #include <exception>
+#include "native_diag.h"
 
 #include "UserActionMap.h"
 
@@ -287,9 +288,14 @@ BOOL CUserActionModule::DoAction(LPCSTR szAction, LPDISPATCH pObject /*IHwpObjec
             if (app.m_lpDispatch) {
 
                 BOOL res = FALSE;
-                try { res = g_arUserActions[i].pfnUserAction(app); }
-                catch(CException* e) { e->Delete(); MessageBoxW(GetForegroundWindow(),L"BUFS operation failed.",L"BUFS",MB_OK|MB_ICONERROR); }
-                catch(...) { MessageBoxW(GetForegroundWindow(),L"BUFS settings or operation failed. Check preset configuration.",L"BUFS",MB_OK|MB_ICONERROR); }
+                const bool startup = !strcmp(szAction, UUIDSTR_ON_INITIAL_LOAD) || !strcmp(szAction, UUIDSTR_ON_LOAD);
+                const char* name = !strcmp(szAction, UUIDSTR_ON_INITIAL_LOAD) ? "OnInitialLoad" : !strcmp(szAction, UUIDSTR_ON_LOAD) ? "OnLoad" : szAction;
+                DiagStage() = L"";
+                if (startup) DiagLog(L"START " + std::wstring(static_cast<LPCWSTR>(CStringW(name))) + L" hwp=" + DiagHwpVersion());
+                try { res = g_arUserActions[i].pfnUserAction(app); if (startup) DiagLog(res ? L"OK" : L"RETURNED FALSE"); }
+                catch(CException* e) { const std::wstring detail = DiagDescribe(e); e->Delete(); DiagReport(name, detail); }
+                catch(const std::exception& e) { DiagReport(name, std::wstring(static_cast<LPCWSTR>(CStringW(e.what())))); }
+                catch(...) { DiagReport(name, L"unknown exception"); }
 
                 app.DetachDispatch();
 

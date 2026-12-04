@@ -2,7 +2,7 @@
 #pragma comment(lib,"gdiplus.lib")
 namespace {
 struct LogoDialog { std::wstring path; double height=12.0; bool accepted=false; HWND heightText=nullptr; std::vector<std::wstring> paths; std::vector<HWND> buttons; int scroll=0; };
-std::wstring logoDir(){wchar_t b[32768];DWORD n=GetEnvironmentVariableW(L"APPDATA",b,32768);if(!n||n>=32768)throw std::runtime_error("APPDATA unavailable");std::wstring root=std::wstring(b)+L"\\BUFS-HWP-Editor";if(!CreateDirectoryW(root.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("settings directory");root+=L"\\logos";if(!CreateDirectoryW(root.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("logo directory");return root;}
+std::wstring logoDir(){wchar_t b[32768];DWORD n=GetEnvironmentVariableW(L"APPDATA",b,32768);if(!n||n>=32768)throw std::runtime_error("APPDATA unavailable");std::wstring root=std::wstring(b)+L"\\BUFS-HWP-Addon";if(!CreateDirectoryW(root.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("settings directory");root+=L"\\logos";if(!CreateDirectoryW(root.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("logo directory");return root;}
 std::wstring logoLabel(const std::wstring& path){size_t pos=path.find_last_of(L"\\/");std::wstring name=path.substr(pos==std::wstring::npos?0:pos+1);if(!name.empty()&&name[0]==L'{'&&(pos=name.find(L"}_"))!=std::wstring::npos)name=name.substr(pos+2);return name;}
 bool logoInstallDefault(const std::wstring& dir,int id,const wchar_t* name){
  std::wstring path=dir+L"\\"+name;

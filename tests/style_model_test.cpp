@@ -28,7 +28,7 @@ int main(int argc, char** argv){
  Json entry;entry[L"name"]=Json::str(L"표 굵게 개요1");entry[L"table_style"]=Json::flag(true);entry[L"numbering_level"].type=Json::Number;entry[L"numbering_level"].value=L"3";entry[L"numbering_group"]=Json::str(L"표");entries.arr.clear();entries.arr.push_back(entry);set[L"character_styles"]=entries;
  actual=extractStyleSet(set);assert(actual.characterEntries[0].numberingLevelValue==3 && actual.characterEntries[0].numberingGroupKey==L"table" && actual.characterEntries[0].roles==L"table_bold");
  wchar_t temp[MAX_PATH];assert(GetTempPathW(MAX_PATH,temp));std::wstring root=std::wstring(temp)+L"bufs-style-model-test-"+std::to_wstring(GetCurrentProcessId());assert(CreateDirectoryW(root.c_str(),nullptr));
- assert(SetEnvironmentVariableW(L"APPDATA",root.c_str()));std::wstring dir=root+L"\\BUFS-HWP-Editor";assert(CreateDirectoryW(dir.c_str(),nullptr));std::wstring file=dir+L"\\style-sets.json";
+ assert(SetEnvironmentVariableW(L"APPDATA",root.c_str()));std::wstring dir=root+L"\\BUFS-HWP-Addon";assert(CreateDirectoryW(dir.c_str(),nullptr));std::wstring file=dir+L"\\style-sets.json";
  const std::string original="{\"active_set\":\"legacy\",\"style_sets\":[{\"name\":\"legacy\",\"paragraph_styles\":[\"old\"]}],\"unknown\":42}";
  {std::ofstream out(file,std::ios::binary);out<<original;assert(out.good());}
  auto loaded=LoadNativeStyleSet();assert(loaded.name==L"legacy" && loaded.rules.size()==6);
