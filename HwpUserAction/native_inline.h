@@ -13,6 +13,7 @@ inline std::vector<NativeInlineRange> FindInlineRangesAt(const std::wstring& tex
  }
  if(rule.typeKey==L"leading_text_before_colon_after_identifier"){
   size_t start=InlineLeading(text,offset),colon=text.find_first_of(L":：\r\n",start);if(colon==std::wstring::npos||text[colon]==L'\n'||text[colon]==L'\r')return ranges;
+  const std::wstring opens=L"([{（［｛",closes=L")]}）］｝";std::wstring brackets;for(size_t i=start;i<colon;++i){wchar_t c=text[i];auto open=opens.find(c),close=closes.find(c);if(open!=std::wstring::npos)brackets.push_back(c);else if(close!=std::wstring::npos&&!brackets.empty()&&opens[close]==brackets.back())brackets.pop_back();}if(!brackets.empty())return ranges;
   size_t end=colon;while(end>start&&InlineSpace(text[end-1]))--end;if(end==start||end-start>24)return ranges;
   size_t after=colon+1;while(after<text.size()&&OutlineHorizontalSpace(text[after]))++after;
   if(iswdigit(text[end-1])&&after<text.size()&&iswdigit(text[after]))return ranges;
