@@ -5,7 +5,22 @@ Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.Windows.Forms
 Import-Module (Join-Path $PSScriptRoot 'Autotext.psm1') -Force
 function Notify([string]$message,[string]$title='BUFS 설치') { [void][Windows.Forms.MessageBox]::Show($message,$title,'OK','Information') }
-function Assert-HwpClosed { if(Get-Process -Name Hwp -ErrorAction SilentlyContinue) { throw '한글을 종료한 뒤 설치를 다시 실행해 주세요.' } }
+function Confirm-HwpClosed {
+    $processes = @(Get-Process -Name Hwp -ErrorAction SilentlyContinue)
+    if ($processes.Count -eq 0) { return $true }
+    $answer = [Windows.Forms.MessageBox]::Show(
+        "한글 프로세스가 실행 중입니다. 설치를 계속하려면 한글을 강제 종료해야 합니다.`n`n저장하지 않은 문서의 내용은 사라집니다. 저장을 확인한 뒤 계속하시겠습니까?",
+        '한글 종료 확인', [Windows.Forms.MessageBoxButtons]::OKCancel,
+        [Windows.Forms.MessageBoxIcon]::Warning, [Windows.Forms.MessageBoxDefaultButton]::Button2)
+    if ($answer -ne [Windows.Forms.DialogResult]::OK) { return $false }
+    foreach ($process in $processes) {
+        try { Stop-Process -Id $process.Id -Force -ErrorAction Stop }
+        catch { if (Get-Process -Id $process.Id -ErrorAction SilentlyContinue) { throw } }
+    }
+    foreach ($process in $processes) { try { $null = $process.WaitForExit(5000) } catch {} }
+    if (Get-Process -Name Hwp -ErrorAction SilentlyContinue) { throw '한글을 종료하지 못했습니다. 작업 관리자에서 확인한 뒤 다시 시도해 주세요.' }
+    return $true
+}
 
 $choice=[Windows.Forms.MessageBox]::Show("DLL과 함께 제공 상용구를 병합하시겠습니까?`n`n예: 기존 상용구를 보존하고 추가합니다.`n아니요: 상용구는 변경하지 않고 DLL만 설치합니다.`n취소: 설치하지 않습니다.",'BUFS 설치', [Windows.Forms.MessageBoxButtons]::YesNoCancel,[Windows.Forms.MessageBoxIcon]::Question,[Windows.Forms.MessageBoxDefaultButton]::Button2)
 if($choice -eq [Windows.Forms.DialogResult]::Cancel) { return }
@@ -24,7 +39,7 @@ $regName='BUFS에디터'
 $created=[System.Collections.Generic.List[string]]::new()
 $backups=$null; $oldReg=$null; $regHadValue=$false; $regWritten=$false; $dllWritten=$false; $idoWritten=$false
 try {
-    Assert-HwpClosed
+    if (-not (Confirm-HwpClosed)) { return }
     if(-not (Test-Path -LiteralPath $sourceDll -PathType Leaf)) { throw '설치 DLL이 없습니다. 먼저 빌드 또는 설치 패키지를 확인해 주세요.' }
     $merge=$null
     if($installAutotext) {
@@ -43,7 +58,7 @@ try {
     if(Test-Path -LiteralPath $reg){$key=Get-Item -LiteralPath $reg; if($key.GetValueNames() -contains $regName){$regHadValue=$true;$oldReg=$key.GetValue($regName)}}
     $backupRecord=@{registered_before=$regHadValue;previous_path=$oldReg;ido_before=$idoExists;dll_before=$dllExists;time=(Get-Date).ToString('o')} | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $backups 'installation.json'),$backupRecord,[Text.UTF8Encoding]::new($true))
-    Assert-HwpClosed
+    if (-not (Confirm-HwpClosed)) { return }
     if($installAutotext){
         New-Item -ItemType Directory -Force -Path $destBody | Out-Null
         foreach($item in $merge.Copies){ $stream=[IO.File]::Open($item.Destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None); $created.Add($item.Destination); try { $inputStream=[IO.File]::OpenRead($item.Source); try { $inputStream.CopyTo($stream) } finally { $inputStream.Dispose() } } finally { $stream.Dispose() } }
