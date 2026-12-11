@@ -25,6 +25,26 @@ bool cellScanParagraphs(CHwpObject& hwp,std::vector<BatchPosition>& output){
   hwp.ReleaseScan();initialized=false;return hwp.SetPosBySet(original)!=FALSE&&readable&&complete;
  }catch(CException* error){error->Delete();}catch(...){}if(initialized){try{hwp.ReleaseScan();}catch(CException* error){error->Delete();}catch(...){}}try{hwp.SetPosBySet(original);}catch(CException* error){error->Delete();}catch(...){}return false;
 }
+// Newly created Markdown tables are rectangular and their dimensions are known.
+// Never request TableFormula for the whole table: Hancom can abort while building
+// the long list of selected cell addresses.
+bool cellCollectGrid(CHwpObject& hwp,size_t rows,size_t cols,std::vector<BatchPosition>& positions,long& selectedCells,long& unreadable){
+ if(!rows||!cols||rows>500||cols>100)return false;
+ CComPtr<IDispatch> original;original.Attach(hwp.GetPosBySet());if(!original)return false;
+ try{
+  batchRun(hwp,L"Cancel");CellAddress current;if(!cellReadAddress(hwp,current)||!cellMove(hwp,current,{1,1}))throw std::runtime_error("grid start");current={1,1};
+  std::set<std::pair<long,long>> unique;
+  for(size_t r=0;r<rows;++r)for(size_t c=0;c<cols;++c){
+   CellAddress target{static_cast<int>(c+1),static_cast<int>(r+1)};
+   if((current!=target&&!cellMove(hwp,current,target))||!cellReadAddress(hwp,current)||current!=target)throw std::runtime_error("grid position");
+   ++selectedCells;std::vector<BatchPosition> found;
+   if(!cellScanParagraphs(hwp,found)){++unreadable;throw std::runtime_error("grid scan");}
+   for(auto p:found)if(unique.insert({p.list,p.para}).second)positions.push_back(p);
+  }
+  return hwp.SetPosBySet(original)!=FALSE;
+ }catch(CException* error){error->Delete();}catch(...){}
+ try{hwp.SetPosBySet(original);}catch(CException* error){error->Delete();}catch(...){}return false;
+}
 bool cellCollect(CHwpObject& hwp,std::vector<BatchPosition>& positions,long& selectedCells,long& emptyOrUnreadable,bool allowEmpty=false,CellSelectionSnapshot* selection=nullptr){
  CComPtr<IDispatch> original;original.Attach(hwp.GetPosBySet());if(!original)return false;
  try{

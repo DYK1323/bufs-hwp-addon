@@ -74,6 +74,7 @@ BOOL OnAUTO(CHwpObject& hwp);
 BOOL OnMARKDOWN(CHwpObject& hwp);
 BOOL OnStyleCompare(CHwpObject& hwp);
 BOOL OnBatchOutline(CHwpObject& hwp);
+BOOL OnTerminology(CHwpObject& hwp);
 BOOL OnPromptCopy(CHwpObject& hwp);
 BOOL OnReportTitle(CHwpObject& hwp);
 BOOL OnCaptionCheck(CHwpObject& hwp);

@@ -57,7 +57,7 @@ BOOL OnLoad(CHwpObject& hwp) {
 
  CXHncToolBoxGroup group; group.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERTOOLBOXGROUP_UID),HFTBDT_GROUP_LARGEICON,1,4));
 
- const wchar_t* labels[]={L"표 설정",L"표 자동화",L"Markdown → 표"};
+ const wchar_t* labels[]={L"표 설정",L"표 자동화",L"Markdown/HTML → 표"};
 
  const wchar_t* ids[]={_T(BUFS_SETTINGS),_T(BUFS_AUTO),_T(BUFS_MARKDOWN)};
 
@@ -90,6 +90,8 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(promptButton){promptGroup.InsertItem(-1,promptButton);promptButton->Release();}
  LPDISPATCH lineButton=toolbox.CreateToolBoxItemButtonEx(L"줄바꿈 정리",_T(BUFS_LINEBREAK),STDTB_BTN,3);
  if(lineButton){promptGroup.InsertItem(-1,lineButton);lineButton->Release();}
+ LPDISPATCH terminologyButton=toolbox.CreateToolBoxItemButtonEx(L"용어통일",_T(BUFS_TERMINOLOGY),STDTB_BTN,3);
+ if(terminologyButton){promptGroup.InsertItem(-1,terminologyButton);terminologyButton->Release();}
  CXHncToolBoxGroup logoGroup;logoGroup.AttachDispatch(styleLayout.InsertGroup(-1,_T(USERLOGOGROUP_UID),HFTBDT_GROUP_LARGEICON,1,1));
  LPDISPATCH logoButton=toolbox.CreateToolBoxItemButtonEx(L"\ub85c\uace0 \uc0bd\uc785",_T(BUFS_INSERT_LOGO),STDTB_BTN,3);
  if(logoButton){logoGroup.InsertItem(-1,logoButton);logoButton->Release();}
@@ -554,6 +556,7 @@ BOOL Pick14(CHwpObject&){return TRUE;}
 BOOL Pick15(CHwpObject&){return TRUE;}
 
 #include "native_batch.inc"
+#include "native_terminology_action.inc"
 #include "native_paragraph_tabs.inc"
 #include "../Objects/HwpObjects/CDHwpCtrlCode.h"
 
@@ -702,20 +705,20 @@ BOOL OnRegulationWrap(CHwpObject& hwp){
  try{
   if((hwp.get_SelectionMode()&0x0f)==3 || !batchSelected(hwp,start,end) || start.list!=end.list || start.para!=end.para) throw std::runtime_error("selection");
   captured=true;
-  long origin=0;std::wstring paragraph;
-  if(!batchInlineOrigin(hwp,start.list,start.para,origin) || start.pos<origin ||
-     !batchParagraph(hwp,start.list,start.para,paragraph)) throw std::runtime_error("selection text");
-  const size_t from=static_cast<size_t>(start.pos-origin);
   const size_t length=static_cast<size_t>(end.pos-start.pos);
-  if(from>paragraph.size() || length>paragraph.size()-from) throw std::runtime_error("complex selection");
-  const std::wstring text=paragraph.substr(from,length);
-  if(text.find_first_of(L"\r\n\t")!=std::wstring::npos) throw std::runtime_error("complex selection");
-  std::vector<RegulationEdit> edits;if(!RegulationEdits(text,edits)) throw std::runtime_error("empty");
+  auto selectedText=[&](){COleVariant raw(hwp.GetTextFile(L"TEXT",L"saveblock"));if(raw.vt!=VT_BSTR||!raw.bstrVal)throw std::runtime_error("selection text");return RegulationSelectionText(std::wstring(raw.bstrVal,SysStringLen(raw.bstrVal)));};
+  std::wstring text=selectedText();
+  if(text.size()!=length || text.find_first_of(L"\r\n\t")!=std::wstring::npos) throw std::runtime_error("complex selection");
+  long base=start.pos;size_t first=0;
+  auto neighbor=[&](long a,long b)->std::wstring{try{if(batchSelectText(hwp,start.list,start.para,a,b))return selectedText();}catch(CException* e){e->Delete();}catch(...){}return {};};
+  if(start.pos>0){std::wstring before=neighbor(start.pos-1,start.pos);if(before==L"「" || before==L"｢"){text.insert(0,before);--base;++first;}}
+  std::wstring after=neighbor(end.pos,end.pos+1);if(after==L"」" || after==L"｣")text+=after;
+  std::vector<RegulationEdit> edits;if(!RegulationSelectionEdits(text,first,first+length,edits)) throw std::runtime_error("empty");
   long delta=0;
   for(const auto& edit:edits){
-   long begin=start.pos+(long)edit.start,finish=start.pos+(long)edit.end;
+   long begin=base+(long)edit.start,finish=base+(long)edit.end;
    if(!batchSelectText(hwp,start.list,start.para,begin,finish)) throw std::runtime_error("select edit");
-   if(finish>begin){COleVariant current(hwp.GetTextFile(L"TEXT",L"saveblock"));if(current.vt!=VT_BSTR || !current.bstrVal || std::wstring(current.bstrVal,SysStringLen(current.bstrVal))!=text.substr(edit.start,edit.end-edit.start)) throw std::runtime_error("edit mismatch");if(!batchRun(hwp,L"Delete")) throw std::runtime_error("delete");changed=true;}
+   if(finish>begin){COleVariant current(hwp.GetTextFile(L"TEXT",L"saveblock"));if(current.vt!=VT_BSTR || !current.bstrVal || !RegulationSelectedTextMatches(std::wstring(current.bstrVal,SysStringLen(current.bstrVal)),text.substr(edit.start,edit.end-edit.start))) throw std::runtime_error("edit mismatch");if(!batchRun(hwp,L"Delete")) throw std::runtime_error("delete");changed=true;}
    if(!captionInsertText(hwp,edit.value)) throw std::runtime_error("insert");
    changed=true;delta+=(long)edit.value.size()-(long)(edit.end-edit.start);
   }
@@ -780,11 +783,13 @@ BOOL OnCaptionApply(CHwpObject& hwp){
   if(kind!=parts.kind)return fail(L"\uc81c\ubaa9 \uc544\ub798\uc5d0\uc11c \uac19\uc740 \uc885\ub958\uc758 \uac1c\uccb4\ub97c \ucc3e\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   if(!batchRun(hwp,L"ShapeObjCaption"))return fail(L"\ucea1\uc158\uc744 \ub9cc\ub4e4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   batchRun(hwp,L"CaptionPosTop");
+  const bool gapApplied=SetNativeCaptionGap(hwp,kind==L"표");
   const int labelLength=kind==L"\uadf8\ub9bc"?3:2;
   if(!batchRun(hwp,L"DeleteBack")||(!parts.suffix.empty()&&!captionInsertText(hwp,parts.suffix))||!batchRun(hwp,L"MoveLineBegin"))return fail(L"\ucea1\uc158 \ub4b7\ubd80\ubd84\uc744 \uc870\ub9bd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   for(int i=0;i<labelLength;++i)if(!batchRun(hwp,L"Delete"))return fail(L"\ucea1\uc158 \uae30\ubcf8 \ud45c\uae30\ub97c \ubc14\afb8\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   if(!parts.prefix.empty()&&!captionInsertText(hwp,parts.prefix))return fail(L"\ucea1\uc158 \uc55e\ubd80\ubd84\uc744 \uc870\ub9bd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   bool styleApplied=false;if(stylesRead){for(const auto& entry:styleSet.paragraphEntries)if(entry.captionStyle){if(const auto* match=batchResolve(styles,entry.name)){styleApplied=batchApplyStyle(hwp,match->id);break;}}}
+  if(!gapApplied)MessageBoxW(nullptr,L"캡션은 만들었지만 개체와의 간격을 2mm로 설정하지 못했습니다.",L"캡션 원클릭",MB_OK|MB_ICONWARNING);
   if(!styleApplied)MessageBoxW(nullptr,L"캡션은 만들었지만 캡션 스타일을 적용하지 못했습니다. 문서와 스타일 설정을 확인해 주세요.",L"캡션 원클릭",MB_OK|MB_ICONWARNING);return TRUE;
  }catch(CException* e){e->Delete();}catch(...){}
  return fail(L"캡션 처리 중 오류가 발생했습니다.");

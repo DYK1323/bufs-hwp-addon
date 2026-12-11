@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "native_tables.h"
 #include "native_markdown_cell.h"
+#include "native_html_merge_validation.h"
 #include "../Objects/HwpObjects/CDHwpAction.h"
 #include "../Objects/HwpObjects/CDHwpParameterSet.h"
 #include "../Objects/HwpObjects/CHAction.h"
@@ -18,6 +19,13 @@
 #include "../Objects/HwpObjects/CHStyle.h"
 #include "../Objects/HwpObjects/CHSecDef.h"
 #include "../Objects/HwpObjects/CHPageDef.h"
+#include "../Objects/HwpObjects/CHShapeObject.h"
+#include "../Objects/HwpObjects/CHCaption.h"
+#include "../Objects/HwpObjects/CHFieldCtrl.h"
+#include <atlbase.h>
+#include <msxml6.h>
+#include <map>
+#include <set>
 
 namespace {
 bool testMode=false;
@@ -281,13 +289,114 @@ bool ParseNativeBatchMarkdown(const std::vector<std::wstring>& lines,std::vector
  return false;
 }
 
-BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::vector<std::vector<std::wstring>>& rows,NativeTableCellsCallback callback,void* context) {
+namespace {
+using MergeAddress=NativeMergeAddress; // column, row, both one-based
+
+bool MergeCellAddress(CHwpObject& hwp,MergeAddress& address){
+ long a=0,b=0,c=0,d=0,e=0,f=0;short over=0;CComBSTR indicator;
+ if(!hwp.KeyIndicator(&a,&b,&c,&d,&e,&f,&over,&indicator)||!indicator)return false;
+ std::wstring value(indicator,indicator.Length());std::wsmatch match;
+ if(!std::regex_search(value,match,std::wregex(L"\\(([A-Za-z]+)([0-9]+)\\)")))return false;
+ long col=0,row=0;for(wchar_t ch:match[1].str()){col=col*26+(towupper(ch)-L'A'+1);if(col>100)return false;}
+ try{row=std::stol(match[2].str());}catch(...){return false;}
+ if(col<1||row<1||row>500)return false;address={static_cast<int>(col),static_cast<int>(row)};return true;
+}
+
+bool MergeSelectedAddresses(CHwpObject& hwp,std::set<MergeAddress>& addresses){
+ CHAction action(hwp.get_HAction());CHParameterSet parameters(hwp.get_HParameterSet());
+ CHFieldCtrl field(parameters.get_HFieldCtrl());CDHwpParameterSet set(field.get_HSet());
+ if(!action.GetDefault(L"TableFormula",set))return false;
+ CStringW raw=field.get_Command();std::wstring text(raw.GetString(),raw.GetLength());
+ const std::wregex pattern(L"\\$?([A-Za-z]+)\\$?([0-9]+)(?:\\s*:\\s*\\$?([A-Za-z]+)\\$?([0-9]+))?");
+ for(std::wsregex_iterator it(text.begin(),text.end(),pattern),end;it!=end;++it){
+  const auto& match=*it;size_t at=static_cast<size_t>(match.position()),after=at+static_cast<size_t>(match.length());
+  if((at&&(iswalnum(text[at-1])||text[at-1]==L'_'))||(after<text.size()&&(iswalnum(text[after])||text[after]==L'_')))continue;
+  auto column=[](const std::wstring& letters)->long{long col=0;for(wchar_t ch:letters){col=col*26+(towupper(ch)-L'A'+1);if(col>100)return 0;}return col;};
+  long col=column(match[1].str()),row=0,lastCol=col,lastRow=0;
+  try{row=std::stol(match[2].str());lastRow=match[4].matched?std::stol(match[4].str()):row;}catch(...){return false;}
+  if(match[3].matched)lastCol=column(match[3].str());
+  if(col<1||lastCol<col||lastCol>100||row<1||lastRow<row||lastRow>500||(lastCol-col+1)*(lastRow-row+1)>64)return false;
+  for(long y=row;y<=lastRow;++y)for(long x=col;x<=lastCol;++x){addresses.emplace(static_cast<int>(x),static_cast<int>(y));if(addresses.size()>64)return false;}
+ }
+ return !addresses.empty();
+}
+
+bool MergeTableSnapshot(CHwpObject& hwp,NativeMergeSnapshot& cells){
+ CComPtr<IDispatch> position;position.Attach(hwp.GetPosBySet());if(!position)return false;
+ bool ok=false;
+ try{
+  if(!Run(hwp,L"Cancel")||!Run(hwp,L"SelectCtrlReverse"))throw std::runtime_error("table selection");
+  {CDHwpCtrlCode ctrl(hwp.get_CurSelectedCtrl());if(!ctrl.m_lpDispatch||ctrl.get_CtrlID()!=L"tbl")throw std::runtime_error("table control");}
+  COleVariant selected(hwp.GetTextFile(L"HWPML2X",L"saveblock"));
+  if(selected.vt!=VT_BSTR||!selected.bstrVal)throw std::runtime_error("table snapshot");
+  CComPtr<IXMLDOMDocument> xml;if(FAILED(xml.CoCreateInstance(__uuidof(DOMDocument60))))throw std::runtime_error("xml");
+  xml->put_async(VARIANT_FALSE);xml->put_resolveExternals(VARIANT_FALSE);xml->put_validateOnParse(VARIANT_FALSE);
+  VARIANT_BOOL loaded=VARIANT_FALSE;if(FAILED(xml->loadXML(selected.bstrVal,&loaded))||loaded!=VARIANT_TRUE)throw std::runtime_error("xml load");
+  CComPtr<IXMLDOMNodeList> tables;long tableCount=0;
+  if(FAILED(xml->getElementsByTagName(CComBSTR(L"TABLE"),&tables))||!tables||FAILED(tables->get_length(&tableCount))||tableCount!=1)throw std::runtime_error("nested table");
+  CComPtr<IXMLDOMNodeList> nodes;long count=0;
+  if(FAILED(xml->getElementsByTagName(CComBSTR(L"CELL"),&nodes))||!nodes||FAILED(nodes->get_length(&count))||count<=0)throw std::runtime_error("cell list");
+  for(long i=0;i<count;++i){
+   CComPtr<IXMLDOMNode> node;if(FAILED(nodes->get_item(i,&node))||!node)throw std::runtime_error("cell node");
+   CComQIPtr<IXMLDOMElement> element(node);if(!element)throw std::runtime_error("cell element");
+   auto number=[&](const wchar_t* name)->long{
+    CComVariant value;if(FAILED(element->getAttribute(CComBSTR(name),&value))||FAILED(value.ChangeType(VT_I4)))throw std::runtime_error("cell attribute");return value.lVal;
+   };
+   const long col=number(L"ColAddr"),row=number(L"RowAddr"),colspan=number(L"ColSpan"),rowspan=number(L"RowSpan");
+   if(col<0||col>=100||row<0||row>=500||colspan<1||rowspan<1)throw std::runtime_error("cell coordinate");
+   CComBSTR text;if(FAILED(node->get_text(&text)))throw std::runtime_error("cell text");
+   NativeMergeCellSnapshot cell;cell.colspan=colspan;cell.rowspan=rowspan;if(text)cell.text.assign(text,text.Length());
+   if(!cells.emplace(MergeAddress{static_cast<int>(col+1),static_cast<int>(row+1)},std::move(cell)).second)throw std::runtime_error("duplicate cell");
+  }
+  ok=true;
+ }catch(CException* e){e->Delete();}catch(...){}
+ try{Run(hwp,L"Cancel");if(!hwp.SetPosBySet(position))ok=false;}catch(CException* e){e->Delete();ok=false;}catch(...){ok=false;}
+ return ok;
+}
+
+bool MergeNativeTableCells(CHwpObject& hwp,const std::vector<NativeHtmlTableMerge>& merges){
+ struct Target { NativeHtmlTableMerge span;CComPtr<IDispatch> position; };
+ std::vector<Target> targets;targets.reserve(merges.size());
+ if(!Run(hwp,L"Cancel"))return false;
+ MoveToEdge(hwp,L"TableUpperCell");MoveToEdge(hwp,L"TableLeftCell");
+ MergeAddress current;if(!MergeCellAddress(hwp,current)||current!=MergeAddress{1,1})return false;
+ NativeMergeSnapshot before,expected;
+ if(!MergeTableSnapshot(hwp,before)||!NativeExpectedMergedCells(before,merges,expected))return false;
+ // The grid is still unmerged here. Save a position for every merge anchor;
+ // check it again after other merges before selecting anything.
+ for(const auto& m:merges){
+  const MergeAddress target{static_cast<int>(m.col+1),static_cast<int>(m.row+1)};
+  const int dx=target.first-current.first,dy=target.second-current.second;
+  for(int i=0;i<abs(dx);++i)if(!Run(hwp,dx>0?L"TableRightCell":L"TableLeftCell"))return false;
+  for(int i=0;i<abs(dy);++i)if(!Run(hwp,dy>0?L"TableLowerCell":L"TableUpperCell"))return false;
+  if(!MergeCellAddress(hwp,current)||current!=target)return false;
+  Target entry;entry.span=m;entry.position.Attach(hwp.GetPosBySet());if(!entry.position)return false;
+  targets.push_back(entry);
+ }
+ for(auto it=targets.rbegin();it!=targets.rend();++it){
+  const auto& m=it->span;
+  if(!Run(hwp,L"Cancel")||!hwp.SetPosBySet(it->position))return false;
+  MergeAddress actual;if(!MergeCellAddress(hwp,actual)||actual!=MergeAddress{static_cast<int>(m.col+1),static_cast<int>(m.row+1)})return false;
+  if(!Run(hwp,L"TableCellBlock")||!Run(hwp,L"TableCellBlockExtend"))return false;
+  for(size_t x=1;x<m.colspan;++x)if(!Run(hwp,L"TableRightCell"))return false;
+  for(size_t y=1;y<m.rowspan;++y)if(!Run(hwp,L"TableLowerCell"))return false;
+  std::set<MergeAddress> selected;
+  if(!MergeSelectedAddresses(hwp,selected)||!NativeMergeSelectionMatches(selected,m))return false;
+  if(!Run(hwp,L"TableMergeCell"))return false;
+ }
+ if(!Run(hwp,L"Cancel"))return false;
+ NativeMergeSnapshot actual;return MergeTableSnapshot(hwp,actual)&&NativeMergeSnapshotsEqual(expected,actual);
+}
+}
+
+BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::vector<std::vector<std::wstring>>& rows,NativeTableCellsCallback callback,void* context,const std::vector<NativeHtmlTableMerge>* merges) {
  std::wstring recovery;
  try {
   if(hwp.get_SelectionMode()==0){Warn(L"변환할 Markdown 표 텍스트를 먼저 선택하세요.");return FALSE;}
   COleVariant v(hwp.GetTextFile(L"TEXT",L"saveblock"));std::wstring original=v.vt==VT_BSTR&&v.bstrVal?std::wstring(v.bstrVal):L"";
   if(rows.empty()||rows[0].empty()){Warn(L"Markdown 표 전체를 선택하세요.");return FALSE;}
   if(rows.size()>500||rows[0].size()>100){Warn(L"표가 너무 큽니다. 500행, 100열 이하로 나누세요.");return FALSE;}
+  if(merges&&!NativeValidateMergePlan(rows,*merges)){Warn(L"HTML 표의 병합 범위를 확인하지 못했습니다. 병합 영역은 각각 64칸 이하여야 합니다.");return FALSE;}
   wchar_t temp[MAX_PATH],path[MAX_PATH];if(!GetTempPathW(MAX_PATH,temp)||!GetTempFileNameW(temp,L"BUF",0,path)){Warn(L"원문 복구 파일을 만들지 못해 변환을 중단했습니다.");return FALSE;}
   FILE* backup=nullptr;_wfopen_s(&backup,path,L"w, ccs=UTF-8");if(!backup){Warn(L"원문 복구 파일을 저장하지 못해 변환을 중단했습니다.");return FALSE;}bool saved=fwprintf(backup,L"%s",original.c_str())>=0;bool closed=fclose(backup)==0;if(!saved||!closed){Warn(L"원문 복구 파일을 저장하지 못해 변환을 중단했습니다.");return FALSE;}recovery=path;
   if(!Run(hwp,L"Delete"))return FALSE;
@@ -300,7 +409,11 @@ BOOL ConvertNativeMarkdownRows(CHwpObject& hwp,const NativePreset& p,const std::
   bool filled=true;
   for(size_t r=0;r<rows.size()&&filled;++r){if(r>0){if(!Run(hwp,L"TableLowerCell")){filled=false;break;}for(size_t c=1;c<rows[r].size();++c)if(!Run(hwp,L"TableLeftCell")){filled=false;break;}}for(size_t c=0;c<rows[r].size()&&filled;++c){if(c>0&&!Run(hwp,L"TableRightCell")){filled=false;break;}if(!Insert(hwp,rows[r][c]))filled=false;}}
   if(!filled){Warn((L"표 셀 입력에 실패했습니다. 원문 복구 파일: "+recovery).c_str());return FALSE;}
-  return ApplyNativeTableImpl(hwp,p,rows.size(),rows[0].size(),callback,context);
+  if(!ApplyNativeTableImpl(hwp,p,rows.size(),rows[0].size(),callback,context))return FALSE;
+  if(merges&&!merges->empty()&&!MergeNativeTableCells(hwp,*merges)){
+   Warn((L"일부 셀을 병합하지 못해 변환을 중단했습니다. 문서를 확인하고 한글 실행 취소를 사용하세요. 원문 복구 파일: "+recovery).c_str());return FALSE;
+  }
+  return TRUE;
  }catch(CException*e){e->Delete();Warn((L"표 변환 중 오류가 발생했습니다. 원문 복구 파일: "+recovery).c_str());return FALSE;}
 }
 
@@ -330,13 +443,27 @@ bool NativeExcelFormat(CHwpObject& hwp,int step){
  }catch(CException* e){e->Delete();}catch(...){}return false;
 }
 
+bool SetNativeCaptionGap(CHwpObject& hwp,bool table){
+ try{
+  CHAction actions(hwp.get_HAction());CHParameterSet parameters(hwp.get_HParameterSet());
+  CHShapeObject shape(parameters.get_HShapeObject());CDHwpParameterSet set(shape.get_HSet());
+  LPCWSTR name=table?L"TablePropertyDialog":L"ShapeObjDialog";
+  if(!actions.GetDefault(name,set))return false;
+  CHCaption caption(shape.get_ShapeCaption());if(!caption.m_lpDispatch)return false;
+  caption.put_Gap(Unit(2.0));
+  return actions.Execute(name,set)!=FALSE;
+ }catch(CException* e){e->Delete();}catch(...){}return false;
+}
+
 BOOL ApplyNativeObjectMargins(CHwpObject& hwp,const NativePreset& p,bool clear,bool table){
  try{
-  return Action(hwp,table?L"TablePropertyDialog":L"ShapeObjDialog",[&](CDHwpParameterSet& set){
+  bool applied=Action(hwp,table?L"TablePropertyDialog":L"ShapeObjDialog",[&](CDHwpParameterSet& set){
    Put(set,L"OutsideMarginLeft",clear?0:Unit(p.outsideLeft));
    Put(set,L"OutsideMarginRight",clear?0:Unit(p.outsideRight));
    Put(set,L"OutsideMarginTop",clear?0:Unit(p.outsideTop));
    Put(set,L"OutsideMarginBottom",clear?0:Unit(p.outsideBottom));
-  })?TRUE:FALSE;
+  });
+  if(applied && !clear && table)SetNativeCaptionGap(hwp,true);
+  return applied?TRUE:FALSE;
  }catch(CException* e){e->Delete();}catch(...){}return FALSE;
 }

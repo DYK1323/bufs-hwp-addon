@@ -113,6 +113,7 @@
     <ClCompile Include="UserActions.cpp" />
 <ClCompile Include="native_tables.cpp" />
 <ClCompile Include="native_presets.cpp" />
+<ClCompile Include="native_terminology_store.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="HwpObjects.h" />

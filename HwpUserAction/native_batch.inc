@@ -1,5 +1,6 @@
 ﻿#include "native_outline.h"
 #include "native_inline.h"
+#include "native_html_table.h"
 #include <exception>
 #include <set>
 #include "../Objects/HwpObjects/CHAction.h"
@@ -33,6 +34,42 @@ bool batchParagraph(CHwpObject& hwp,long list,long para,std::wstring& text){
  try{for(int i=0;i<200;++i){CComBSTR part;long status=hwp.GetText(&part);if(part)text.append(part,part.Length());if(status==0||status==1||status==101||status==102||(status==3&&!part.Length()))break;}}
  catch(...){hwp.ReleaseScan();throw;}hwp.ReleaseScan();auto end=text.find_first_of(L"\r\n");if(end!=std::wstring::npos)text.resize(end);return true;
 }
+// Collect exactly one complete table from consecutive selected paragraphs.
+bool batchTextTable(CHwpObject& hwp,const std::vector<BatchPosition>& targets,size_t first,
+                    std::vector<std::wstring>& lines,size_t& last,std::vector<std::vector<std::wstring>>& rows,
+                    std::vector<NativeHtmlTableMerge>& merges){
+ lines.clear();rows.clear();merges.clear();last=first;
+ if(first>=targets.size())return false;
+ std::wstring initial;if(!batchParagraph(hwp,targets[first].list,targets[first].para,initial))return false;
+ auto start=initial.find_first_not_of(L" \t\r\n");if(start==std::wstring::npos)return false;
+ bool markdown=initial[start]==L'|';
+ std::wstring prefix=initial.substr(start,6);std::transform(prefix.begin(),prefix.end(),prefix.begin(),[](wchar_t c){return (wchar_t)towlower(c);});
+ bool html=prefix==L"<table";if(!markdown&&!html)return false;
+ std::wstring combined;
+ for(size_t i=first;i<targets.size();++i){
+  if(targets[i].list!=targets[first].list||targets[i].para!=targets[first].para+static_cast<long>(i-first))break;
+  std::wstring line;if(!batchParagraph(hwp,targets[i].list,targets[i].para,line))return false;
+  auto p=line.find_first_not_of(L" \t\r\n");if(markdown&&(p==std::wstring::npos||line[p]!=L'|'))break;
+  lines.push_back(line);last=i;
+  if(html){if(!combined.empty())combined+=L'\n';combined+=line;
+   std::wstring lower=line;std::transform(lower.begin(),lower.end(),lower.begin(),[](wchar_t c){return (wchar_t)towlower(c);});
+   if(lower.find(L"</table")!=std::wstring::npos)return ParseNativeHtmlTable(combined,rows,&merges);
+  }
+ }
+ return markdown&&ParseNativeBatchMarkdown(lines,rows);
+}
+bool batchTableWithinSelection(CHwpObject& hwp,const std::vector<BatchPosition>& targets,size_t first,size_t last,
+                               const std::vector<std::wstring>& lines,long mode,const BatchPosition& start,const BatchPosition& end){
+ if(mode==0)return true;
+ BatchPosition a,b;
+ if(!hwp.SetPos(targets[first].list,targets[first].para,0))return false;
+ hwp.GetPos(&a.list,&a.para,&a.pos);
+ if(!hwp.SetPos(targets[last].list,targets[last].para,0))return false;
+ hwp.GetPos(&b.list,&b.para,&b.pos);
+ return a.list==start.list&&b.list==end.list&&
+  std::tie(a.para,a.pos)>=std::tie(start.para,start.pos)&&
+  std::make_pair(b.para,b.pos+static_cast<long>(lines.back().size()))<=std::make_pair(end.para,end.pos);
+}
 bool batchStyles(CHwpObject& hwp,std::vector<BatchDocStyle>& output,bool character=false){
  COleVariant document(hwp.GetTextFile(L"HWPML2X",L""));if(document.vt!=VT_BSTR||!document.bstrVal)return false;
  CComPtr<IXMLDOMDocument> xml;if(FAILED(xml.CoCreateInstance(__uuidof(DOMDocument60))))return false;xml->put_async(VARIANT_FALSE);xml->put_resolveExternals(VARIANT_FALSE);xml->put_validateOnParse(VARIANT_FALSE);
@@ -65,6 +102,33 @@ bool batchSelectText(CHwpObject& hwp,long list,long para,long start,long end){
  batchRun(hwp,L"Cancel");if(!hwp.SetPos(list,para,start))return false;
  for(long pos=start;pos<end;++pos)if(!batchRun(hwp,L"MoveSelRight"))return false;
  return batchSelectionCheck(hwp,list,para,start,end)!=BatchSelectionCheck::Mismatch;
+}
+bool batchConvertBrackets(CHwpObject& hwp,const BatchPosition& target,const std::wstring& text){
+ std::vector<wchar_t> expected;for(wchar_t c:text)if(c==L'「'||c==L'」')expected.push_back(c);
+ if(expected.empty())return true;
+ if(!hwp.SetPos(target.list,target.para,0))return false;
+ BatchPosition start,end;hwp.GetPos(&start.list,&start.para,&start.pos);
+ if(start.list!=target.list||start.para!=target.para||!batchRun(hwp,L"MoveParaEnd"))return false;
+ hwp.GetPos(&end.list,&end.para,&end.pos);
+ if(end.list!=start.list||end.para!=start.para||end.pos<start.pos||end.pos-start.pos>100000)return false;
+ auto selected=[&](long pos)->std::wstring{
+  if(!batchSelectText(hwp,start.list,start.para,pos,pos+1))throw std::runtime_error("bracket selection");
+  COleVariant value(hwp.GetTextFile(L"TEXT",L"saveblock"));if(value.vt==VT_EMPTY||value.vt==VT_NULL||(value.vt==VT_BSTR&&!value.bstrVal))return {};if(value.vt!=VT_BSTR)throw std::runtime_error("bracket read");
+  return RegulationSelectionText(std::wstring(value.bstrVal,SysStringLen(value.bstrVal)));
+ };
+ std::vector<std::pair<long,wchar_t>> positions;size_t index=0;
+ for(size_t i=0;i<text.size();++i)if(text[i]==L'「'||text[i]==L'」'){
+  long pos=start.pos+static_cast<long>(i);if(pos>=end.pos||selected(pos)!=std::wstring(1,text[i])){positions.clear();break;}positions.push_back({pos,text[i]});
+ }
+ if(positions.empty())for(long pos=start.pos;pos<end.pos && index<expected.size();++pos){auto value=selected(pos);if(value.size()==1&&(value[0]==L'「'||value[0]==L'」')){if(value[0]!=expected[index])return false;positions.push_back({pos,value[0]});++index;}}
+ else index=positions.size();
+ if(index!=expected.size())return false;
+ for(auto it=positions.rbegin();it!=positions.rend();++it){
+  if(selected(it->first)!=std::wstring(1,it->second)||!batchRun(hwp,L"Delete"))return false;
+  CDHwpAction action(hwp.CreateAction(L"InsertText"));if(!action.m_lpDispatch)return false;CDHwpParameterSet set(action.CreateSet());if(!set.m_lpDispatch||!action.GetDefault(set))return false;
+  COleVariant value(it->second==L'「'?L"｢":L"｣");set.SetItem(L"Text",value);if(!action.Execute(set))return false;
+ }
+ return true;
 }
 bool batchApplyStyle(CHwpObject& hwp,long id){CHAction action(hwp.get_HAction());CHParameterSet params(hwp.get_HParameterSet());CHStyle style(params.get_HStyle());CDHwpParameterSet set(style.get_HSet());if(!action.GetDefault(L"StyleEx",set))return false;style.put_Apply(id);return action.Execute(L"StyleEx",set)!=FALSE;}
 std::wstring batchHeadingString(CHwpObject& hwp){
@@ -116,10 +180,11 @@ namespace {
 struct MarkdownCellContext {
  const NativeStyleSetData& set;const std::vector<BatchDocStyle>& styles;const std::vector<BatchDocStyle>& characters;
  long& changed;long& skipped;long& partial;long& inlineApplied;long& inlineFailed;std::set<std::wstring>& missingRoles;
+ size_t rows,cols;
 };
 bool batchMarkdownCells(CHwpObject& hwp,void* opaque){
  auto& context=*static_cast<MarkdownCellContext*>(opaque);std::vector<BatchPosition> positions;long cells=0,unreadable=0;
- if(!cellCollect(hwp,positions,cells,unreadable,true)||unreadable||cells==0)return false;
+ if(!cellCollectGrid(hwp,context.rows,context.cols,positions,cells,unreadable)||unreadable||cells==0)return false;
  CComPtr<IDispatch> returnPosition;returnPosition.Attach(hwp.GetPosBySet());if(!returnPosition)return false;
  for(const auto& target:positions){
   std::wstring text;if(!batchParagraph(hwp,target.list,target.para,text))return false;
@@ -150,7 +215,7 @@ BOOL OnBatchOutline(CHwpObject& hwp){
   const bool tableRules=tableSelection||tableTextSelection;
   if(tableSelection&&!cellCollect(hwp,targets,selectedCells,cellsUnreadable)){MessageBoxW(nullptr,L"선택한 셀 주소 또는 위치를 확인하지 못해 일괄처리를 중단했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);return FALSE;}
   BatchPosition start=original,end=original;if(!tableSelection&&mode!=0&&!batchSelected(hwp,start,end)){MessageBoxW(nullptr,L"선택 범위를 확인하지 못했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);return FALSE;}
-  const BatchPosition selectionEnd=end;
+  BatchPosition selectionEnd=end;
   if(!tableSelection&&start.list!=end.list){MessageBoxW(nullptr,L"서로 다른 영역을 함께 처리할 수 없습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);return FALSE;}
   if(!tableSelection){if(end.pos==0&&end.para>start.para)--end.para;if(end.para<start.para||end.para-start.para>10000)return FALSE;for(long para=start.para;para<=end.para;++para)targets.push_back({start.list,para,0});}
   size_t reportCount=0;std::vector<std::wstring> reportLines;
@@ -183,11 +248,9 @@ BOOL OnBatchOutline(CHwpObject& hwp){
    BatchPosition actual;hwp.GetPos(&actual.list,&actual.para,&actual.pos);if(actual.list!=target.list||actual.para!=target.para)throw std::runtime_error("preflight position mismatch");
    if(!tableRules&&batchInTable(hwp))continue;
    std::wstring text;if(!batchParagraph(hwp,target.list,target.para,text))throw std::runtime_error("preflight paragraph failed");
-   auto first=text.find_first_not_of(L" \t\r\n");
-   if(!tableRules&&first!=std::wstring::npos&&text[first]==L'|'){
-    std::vector<std::wstring> lines;size_t last=i;
-    for(size_t j=i;j<targets.size();++j){if(targets[j].list!=target.list||targets[j].para!=target.para+static_cast<long>(j-i))break;std::wstring line;if(!batchParagraph(hwp,target.list,targets[j].para,line))throw std::runtime_error("preflight markdown read failed");auto p=line.find_first_not_of(L" \t\r\n");if(p==std::wstring::npos||line[p]!=L'|')break;lines.push_back(line);last=j;}
-    std::vector<std::vector<std::wstring>> rows;if(ParseNativeBatchMarkdown(lines,rows)){
+   if(!tableRules){
+    std::vector<std::wstring> lines;size_t last=i;std::vector<std::vector<std::wstring>> rows;std::vector<NativeHtmlTableMerge> merges;
+    if(batchTextTable(hwp,targets,i,lines,last,rows,merges)&&batchTableWithinSelection(hwp,targets,i,last,lines,mode,start,selectionEnd)){
      hasMarkdown=true;
      for(const auto& row:rows)for(const auto& cell:row){
       auto match=FindNativeOutlineRule(cell,set,true);if(match.entry&&missingStyle(styles,match.entry->name))missingParagraph.insert(match.entry->name);
@@ -221,6 +284,11 @@ BOOL OnBatchOutline(CHwpObject& hwp){
     batchRun(hwp,L"Cancel");if(!tableSelection&&mode!=0&&start.list==selectionEnd.list){hwp.SetPos(start.list,start.para,start.pos);hwp.SelectText(start.para,start.pos,selectionEnd.para,selectionEnd.pos);}else hwp.SetPos(original.list,original.para,original.pos);return FALSE;
    }
   }
+  for(const auto& target:targets){
+   if(!tableRules){if(!hwp.SetPos(target.list,target.para,0))throw std::runtime_error("bracket paragraph");if(batchInTable(hwp))continue;}
+   std::wstring paragraph;if(!batchParagraph(hwp,target.list,target.para,paragraph)||!batchConvertBrackets(hwp,target,paragraph))throw std::runtime_error("bracket conversion");
+  }
+  for(auto& line:reportLines)for(auto& c:line){if(c==L'「')c=L'｢';else if(c==L'」')c=L'｣';}
   if(!tableSelection&&mode!=0&&!batchRun(hwp,L"Cancel"))return FALSE;
   // 표 너비는 현재 쪽 여백을 기준으로 계산하므로 보고서 양식의 여백을 먼저 적용한다.
   if(reportCount&&hasMarkdown&&markdownPreset.fitWidth){
@@ -239,16 +307,10 @@ BOOL OnBatchOutline(CHwpObject& hwp){
    const long para=target.para,currentList=target.list;
    if(!hwp.SetPos(currentList,para,0)){++skipped;continue;}BatchPosition origin;hwp.GetPos(&origin.list,&origin.para,&origin.pos);if(origin.list!=currentList||origin.para!=para){++skipped;continue;}if(!tableRules&&batchInTable(hwp)){++skipped;continue;}
    std::wstring text;if(!batchParagraph(hwp,currentList,para,text)){++skipped;continue;}
-   if(!tableRules&&text.find_first_not_of(L" \t\r\n")!=std::wstring::npos&&text[text.find_first_not_of(L" \t\r\n")]==L'|'){
+   if(!tableRules){
     std::vector<std::wstring> lines;size_t last=targetIndex;
-    for(size_t i=targetIndex;i<targets.size();++i){
-     if(targets[i].list!=currentList||targets[i].para!=para+static_cast<long>(i-targetIndex))break;
-     std::wstring line;if(!batchParagraph(hwp,currentList,targets[i].para,line))break;
-     auto first=line.find_first_not_of(L" \t\r\n");if(first==std::wstring::npos||line[first]!=L'|')break;
-     lines.push_back(line);last=i;
-    }
-    std::vector<std::vector<std::wstring>> rows;
-    if(ParseNativeBatchMarkdown(lines,rows)){
+    std::vector<std::vector<std::wstring>> rows;std::vector<NativeHtmlTableMerge> merges;
+    if(batchTextTable(hwp,targets,targetIndex,lines,last,rows,merges)&&batchTableWithinSelection(hwp,targets,targetIndex,last,lines,mode,start,selectionEnd)){
      const long endPara=targets[last].para;
      BatchPosition firstPos,lastPos;
      batchRun(hwp,L"Cancel");
@@ -257,12 +319,13 @@ BOOL OnBatchOutline(CHwpObject& hwp){
      if(selected)selected=hwp.SetPos(currentList,endPara,0)!=FALSE;
      if(selected){hwp.GetPos(&lastPos.list,&lastPos.para,&lastPos.pos);selected=lastPos.list==currentList&&lastPos.para==endPara;}
      if(selected)selected=hwp.SetPos(currentList,para,firstPos.pos)!=FALSE&&hwp.SelectText(para,firstPos.pos,endPara,lastPos.pos+static_cast<long>(lines.back().size()))!=FALSE;
-     if(!selected){MessageBoxW(nullptr,L"Markdown 표 범위를 선택하지 못해 일괄처리를 중단했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
+     if(!selected){MessageBoxW(nullptr,L"텍스트 표 범위를 선택하지 못해 일괄처리를 중단했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
      BatchPosition selectedStart,selectedEnd;
-     if(batchSelected(hwp,selectedStart,selectedEnd)&&(selectedStart.list!=currentList||selectedStart.para!=para||selectedStart.pos!=firstPos.pos||selectedEnd.list!=currentList||selectedEnd.para!=endPara||selectedEnd.pos!=lastPos.pos+static_cast<long>(lines.back().size()))){MessageBoxW(nullptr,L"Markdown 표의 선택 범위가 일치하지 않아 일괄처리를 중단했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
-     MarkdownCellContext cellContext{set,styles,characterStyles,changed,skipped,partial,inlineApplied,inlineFailed,missingRoles};
-     if(!ConvertNativeMarkdownRows(hwp,markdownPreset,rows,batchMarkdownCells,&cellContext)){MessageBoxW(nullptr,L"Markdown 표 변환이 완료되지 않아 일괄처리를 중단했습니다. 문서를 확인해 주세요.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
+     if(batchSelected(hwp,selectedStart,selectedEnd)&&(selectedStart.list!=currentList||selectedStart.para!=para||selectedStart.pos!=firstPos.pos||selectedEnd.list!=currentList||selectedEnd.para!=endPara||selectedEnd.pos!=lastPos.pos+static_cast<long>(lines.back().size()))){MessageBoxW(nullptr,L"텍스트 표의 선택 범위가 일치하지 않아 일괄처리를 중단했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
+     MarkdownCellContext cellContext{set,styles,characterStyles,changed,skipped,partial,inlineApplied,inlineFailed,missingRoles,rows.size(),rows[0].size()};
+     if(!ConvertNativeMarkdownRows(hwp,markdownPreset,rows,batchMarkdownCells,&cellContext,&merges)){MessageBoxW(nullptr,L"텍스트 표 변환이 완료되지 않아 일괄처리를 중단했습니다. 문서를 확인해 주세요.",L"일괄처리",MB_OK|MB_ICONWARNING);batchAborted=true;break;}
      ++markdownTables;long removed=static_cast<long>(last-targetIndex);for(size_t i=last+1;i<targets.size();++i)targets[i].para-=removed;
+     if(selectionEnd.list==currentList&&selectionEnd.para>endPara)selectionEnd.para-=removed;
      targetIndex=last;continue;
     }
    }
@@ -324,11 +387,12 @@ BOOL OnBatchOutline(CHwpObject& hwp){
 
 BOOL OnMarkdownWithRules(CHwpObject& hwp){
  try{
-  if(hwp.get_SelectionMode()==0){MessageBoxW(nullptr,L"변환할 Markdown 표 텍스트를 먼저 선택하세요.",L"Markdown → 표",MB_OK|MB_ICONWARNING);return FALSE;}
+  if(hwp.get_SelectionMode()==0){MessageBoxW(nullptr,L"변환할 Markdown 또는 HTML 표 텍스트를 먼저 선택하세요.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;}
   COleVariant selected(hwp.GetTextFile(L"TEXT",L"saveblock"));std::wstring text=selected.vt==VT_BSTR&&selected.bstrVal?std::wstring(selected.bstrVal,SysStringLen(selected.bstrVal)):L"";
-  std::vector<std::vector<std::wstring>> rows;if(!ParseNativeMarkdownText(text,rows)){MessageBoxW(nullptr,L"Markdown 표 전체를 선택하세요. 열 수가 같은 표만 변환합니다.",L"Markdown → 표",MB_OK|MB_ICONWARNING);return FALSE;}
+  std::vector<std::vector<std::wstring>> rows;std::vector<NativeHtmlTableMerge> merges;
+  if(!ParseNativeMarkdownText(text,rows)&&!ParseNativeHtmlTable(text,rows,&merges)){MessageBoxW(nullptr,L"Markdown 또는 HTML 표 전체를 선택하세요. 표 구조와 병합 범위를 확인해 주세요.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;}
   auto set=LoadNativeStyleSet();std::vector<BatchDocStyle> styles,characters;
-  if(!batchStyles(hwp,styles)||!batchStyles(hwp,characters,true)){MessageBoxW(nullptr,L"현재 문서의 스타일을 읽지 못했습니다.",L"Markdown → 표",MB_OK|MB_ICONWARNING);return FALSE;}
+  if(!batchStyles(hwp,styles)||!batchStyles(hwp,characters,true)){MessageBoxW(nullptr,L"현재 문서의 스타일을 읽지 못했습니다.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;}
   NativePreset preset=ActiveNativePreset();std::set<std::wstring> missingParagraph,missingCharacter,missingRoles;
   auto missingStyle=[](const std::vector<BatchDocStyle>& available,const std::wstring& name){return !name.empty()&&name!=L"(적용 안 함)"&&!batchResolve(available,name);};
   for(const auto& row:rows)for(const auto& cell:row){
@@ -343,13 +407,13 @@ BOOL OnMarkdownWithRules(CHwpObject& hwp){
    if(!missingParagraph.empty()){prompt+=L"\n\n문단 스타일:";for(const auto& name:missingParagraph)prompt+=L"\n- "+name;}
    if(!missingCharacter.empty()){prompt+=L"\n\n글자 스타일 또는 역할:";for(const auto& name:missingCharacter)prompt+=L"\n- "+name;}
    prompt+=L"\n\n누락된 스타일 적용을 건너뛰고 나머지 작업을 진행하시겠습니까?";
-   if(MessageBoxW(GetForegroundWindow(),prompt.c_str(),L"Markdown → 표 - 스타일 확인",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return FALSE;
+   if(MessageBoxW(GetForegroundWindow(),prompt.c_str(),L"텍스트 → 표 - 스타일 확인",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return FALSE;
   }
   long changed=0,skipped=0,partial=0,inlineApplied=0,inlineFailed=0;
-  MarkdownCellContext context{set,styles,characters,changed,skipped,partial,inlineApplied,inlineFailed,missingRoles};
-  if(!ConvertNativeMarkdownRows(hwp,preset,rows,batchMarkdownCells,&context))return FALSE;
-  if(skipped||partial||inlineFailed||!missingRoles.empty()){MessageBoxW(nullptr,L"표는 만들었지만 일부 셀의 스타일을 적용하지 못했습니다. 문서와 스타일 설정을 확인해 주세요.",L"Markdown → 표",MB_OK|MB_ICONWARNING);}
+  MarkdownCellContext context{set,styles,characters,changed,skipped,partial,inlineApplied,inlineFailed,missingRoles,rows.size(),rows[0].size()};
+  if(!ConvertNativeMarkdownRows(hwp,preset,rows,batchMarkdownCells,&context,&merges))return FALSE;
+  if(skipped||partial||inlineFailed||!missingRoles.empty()){MessageBoxW(nullptr,L"표는 만들었지만 일부 셀의 스타일을 적용하지 못했습니다. 문서와 스타일 설정을 확인해 주세요.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);}
   return TRUE;
  }catch(CException* error){error->Delete();}catch(...){}
- MessageBoxW(nullptr,L"Markdown 표 처리 중 오류가 발생했습니다. 문서를 확인해 주세요.",L"Markdown → 표",MB_OK|MB_ICONWARNING);return FALSE;
+ MessageBoxW(nullptr,L"텍스트 표 처리 중 오류가 발생했습니다. 문서를 확인해 주세요.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;
 }
