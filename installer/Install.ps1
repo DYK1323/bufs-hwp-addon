@@ -17,6 +17,26 @@ function Test-RequiredRuntime {
         } catch { return $false } finally { $key.Dispose() }
     } finally { $base.Dispose() }
 }
+function Test-HwpTypeLibraries {
+    # 추가기능이 한글을 호출하려면 두 타입 라이브러리가 등록돼 있고 파일이 있어야 한다.
+    foreach ($guid in '{7D2B6F3C-1D95-4E0C-BF5A-5EE564186FBC}', '{2277A13C-9649-4B1F-9AAF-2E10C559032F}') {
+        $found = @(Get-ChildItem -LiteralPath "Registry::HKEY_CLASSES_ROOT\TypeLib\$guid" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSChildName -in 'win32', 'win64' } |
+            Where-Object { $path = [string]$_.GetValue(''); $path -and (Test-Path -LiteralPath $path) })
+        if ($found.Count -eq 0) { return $false }
+    }
+    return $true
+}
+function Get-HwpExePath {
+    try {
+        $clsid = (Get-Item -LiteralPath 'Registry::HKEY_CLASSES_ROOT\HWPFrame.HwpObject\CLSID').GetValue('')
+        foreach ($root in 'CLSID', 'WOW6432Node\CLSID') {
+            $key = Get-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\$root\$clsid\LocalServer32" -ErrorAction SilentlyContinue
+            if ($key -and ([string]$key.GetValue('')) -match '^"?(.+?Hwp\.exe)') { return $Matches[1] }
+        }
+    } catch {}
+    return 'C:\Program Files (x86)\Hnc\Office 2024\HOffice130\Bin\Hwp.exe'
+}
 function Confirm-HwpClosed {
     $processes = @(Get-Process -Name Hwp -ErrorAction SilentlyContinue)
     if ($processes.Count -eq 0) { return $true }
@@ -55,6 +75,12 @@ try {
         $runtimePath = Join-Path $root 'runtime\VC_redist.x86.exe'
         $runtimeLocation = if (Test-Path -LiteralPath $runtimePath -PathType Leaf) { $runtimePath } else { 'https://aka.ms/vc14/vc_redist.x86.exe' }
         [void][Windows.Forms.MessageBox]::Show("이 추가기능에는 Microsoft Visual C++ 재배포 가능 패키지(x86)가 필요합니다.`n`n아래 파일을 실행해 설치한 다음 Install.cmd를 다시 실행해 주세요.`n$runtimeLocation`n`n설치 중 관리자 권한 확인이 나타날 수 있습니다.", '필수 구성 요소 설치', 'OK', 'Information')
+        return
+    }
+    if (-not (Test-HwpTypeLibraries)) {
+        $command = "Start-Process `"$(Get-HwpExePath)`" -ArgumentList '-regserver' -Verb RunAs -Wait"
+        Write-Host $command
+        [void][Windows.Forms.MessageBox]::Show("한글의 타입 라이브러리 등록이 빠져 있어 추가기능이 동작할 수 없습니다. 아직 아무것도 설치하거나 바꾸지 않았습니다.`n`n1. 한글을 모두 닫습니다.`n2. PowerShell에서 아래 명령을 실행하고 관리자 권한 확인에 동의합니다.`n`n$command`n`n3. 한글 창이 열리면 닫습니다.`n4. Install.cmd를 다시 실행합니다.`n`n그래도 같은 안내가 나오면 Windows의 '설치된 앱'에서 한컴오피스를 복구해 주세요.`n(이 창에서 Ctrl+C를 누르면 안내 전체가 복사됩니다.)", '한글 등록 확인', 'OK', 'Warning')
         return
     }
     if (-not (Confirm-HwpClosed)) { return }
