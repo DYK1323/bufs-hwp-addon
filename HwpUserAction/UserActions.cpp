@@ -204,7 +204,7 @@ BOOL OnSETTINGS(CHwpObject& hwp){
 }
 
 BOOL OnAUTO(CHwpObject& hwp){return ApplyNativeTable(hwp,NativeTableAutomationPreset());}
-BOOL OnTitleCell(CHwpObject& hwp){return ApplyNativeTitleCells(hwp,ActiveNativePreset());}
+BOOL OnTitleCell(CHwpObject& hwp){return ApplyNativeTitleCells(hwp,NativeTableAutomationPreset());}
 
 BOOL OnMarkdownWithRules(CHwpObject& hwp);
 BOOL OnMARKDOWN(CHwpObject& hwp){return OnMarkdownWithRules(hwp);}
@@ -902,7 +902,7 @@ BOOL applyObjectMargins(CHwpObject& hwp,bool clear){
   CDHwpCtrlCode ctrl;ctrl.AttachDispatch(selected.Detach());std::wstring id=static_cast<LPCWSTR>(ctrl.get_CtrlID()),desc=static_cast<LPCWSTR>(ctrl.get_UserDesc());std::transform(desc.begin(),desc.end(),desc.begin(),towlower);
   const bool table=id==L"tbl"||desc.find(L"table")!=std::wstring::npos||desc.find(L"\ud45c")!=std::wstring::npos;
   const bool picture=id==L"pic"||id==L"pict"||id==L"img"||desc.find(L"picture")!=std::wstring::npos||desc.find(L"image")!=std::wstring::npos||desc.find(L"\uadf8\ub9bc")!=std::wstring::npos;
-  if((!table&&!picture)||!ApplyNativeObjectMargins(hwp,ActiveNativePreset(),clear,table))throw std::runtime_error("margin apply failed");
+  if((!table&&!picture)||!ApplyNativeObjectMargins(hwp,NativeTableAutomationPreset(),clear,table))throw std::runtime_error("margin apply failed");
   return TRUE;
  }catch(CException* e){e->Delete();}catch(...){}
  MessageBoxW(GetForegroundWindow(),L"\ud45c \ub610\ub294 \uadf8\ub9bc\uc744 \uc120\ud0dd\ud558\uac70\ub098 \ud45c \uc140 \uc548\uc5d0 \ucee4\uc11c\ub97c \ub450\uace0 \ub2e4\uc2dc \uc2e4\ud589\ud574 \uc8fc\uc138\uc694.",L"\ubc14\uae65 \uc5ec\ubc31",MB_OK|MB_ICONWARNING);return FALSE;

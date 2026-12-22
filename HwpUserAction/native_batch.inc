@@ -240,7 +240,7 @@ BOOL OnBatchOutline(CHwpObject& hwp){
   }
   auto set=LoadNativeStyleSet();std::vector<BatchDocStyle> styles;if(!batchStyles(hwp,styles)){MessageBoxW(nullptr,L"현재 문서의 문단 스타일을 읽지 못했습니다.",L"일괄처리",MB_OK|MB_ICONWARNING);return FALSE;}
   std::vector<BatchDocStyle> characterStyles;if(!batchStyles(hwp,characterStyles,true))return FALSE;
-  NativePreset markdownPreset=ActiveNativePreset();std::set<std::wstring> missingParagraph,missingCharacter;bool hasMarkdown=false;
+  NativePreset markdownPreset=NativeTableAutomationPreset();std::set<std::wstring> missingParagraph,missingCharacter;bool hasMarkdown=false;
   auto missingStyle=[](const std::vector<BatchDocStyle>& available,const std::wstring& name){return !name.empty()&&name!=L"(적용 안 함)"&&!batchResolve(available,name);};
   for(size_t i=0;i<targets.size();++i){
    if(i<reportCount)continue;
@@ -393,7 +393,7 @@ BOOL OnMarkdownWithRules(CHwpObject& hwp){
   if(!ParseNativeMarkdownText(text,rows)&&!ParseNativeHtmlTable(text,rows,&merges)){MessageBoxW(nullptr,L"Markdown 또는 HTML 표 전체를 선택하세요. 표 구조와 병합 범위를 확인해 주세요.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;}
   auto set=LoadNativeStyleSet();std::vector<BatchDocStyle> styles,characters;
   if(!batchStyles(hwp,styles)||!batchStyles(hwp,characters,true)){MessageBoxW(nullptr,L"현재 문서의 스타일을 읽지 못했습니다.",L"텍스트 → 표",MB_OK|MB_ICONWARNING);return FALSE;}
-  NativePreset preset=ActiveNativePreset();std::set<std::wstring> missingParagraph,missingCharacter,missingRoles;
+  NativePreset preset=NativeTableAutomationPreset();std::set<std::wstring> missingParagraph,missingCharacter,missingRoles;
   auto missingStyle=[](const std::vector<BatchDocStyle>& available,const std::wstring& name){return !name.empty()&&name!=L"(적용 안 함)"&&!batchResolve(available,name);};
   for(const auto& row:rows)for(const auto& cell:row){
    auto match=FindNativeOutlineRule(cell,set,true);if(match.entry&&missingStyle(styles,match.entry->name))missingParagraph.insert(match.entry->name);
