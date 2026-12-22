@@ -173,6 +173,28 @@ void SetLine(CHwpObject& hwp,CHCellBorderFill& b,int edge,const NativeLine& line
  case 5:b.put_TypeVert(type);b.put_WidthVert(width);b.put_ColorVert(color);break;
  }
 }
+bool ApplyTitleFill(CHwpObject& hwp,const NativePreset& preset) {
+ try {
+  CHAction actions(hwp.get_HAction());
+  CHParameterSet parameters(hwp.get_HParameterSet());
+  CHCellBorderFill borders(parameters.get_HCellBorderFill());
+  CDHwpParameterSet set(borders.get_HSet());
+  if(!actions.GetDefault(L"CellBorderFill",set))return false;
+  CHDrawFillAttr fill(borders.get_FillAttr());
+  if(!fill.m_lpDispatch)return false;
+  const bool hasFill=preset.titleFill!=CLR_INVALID||preset.titlePattern!=-1;
+  fill.put_type(hasFill?1:0);
+  fill.put_WindowsBrush(hasFill?1:0);
+  if(!hasFill){
+   fill.put_GradationBrush(0);
+   fill.put_ImageBrush(0);
+  }
+  fill.put_WinBrushFaceStyle(preset.titlePattern);
+  fill.put_WinBrushFaceColor(preset.titleFill);
+  fill.put_WinBrushHatchColor(preset.titlePattern==-1?preset.titleFill:preset.titlePatternColor);
+  return actions.Execute(L"CellBorderFill",set)!=FALSE;
+ } catch(CException* e){e->Delete();return false;}
+}
 }
 void SetNativeTableTestMode(bool enabled){testMode=enabled;lastError.clear();}
 std::wstring NativeTableLastError(){return lastError;}
@@ -217,7 +239,7 @@ static BOOL ApplyNativeTableImpl(CHwpObject& hwp,const NativePreset& p,size_t ro
      for(int i=0;i<6;++i)SetLine(hwp,borders,i,p.lines[LineIndex(p.titleBorders[i])],p.titleBorderColors[i]);
      ok=actions.Execute(L"CellBorderFill",borderSet)&&ok;
    }
-   { CHAction actions(hwp.get_HAction());CHParameterSet parameters(hwp.get_HParameterSet());CHCellBorderFill borders(parameters.get_HCellBorderFill());CDHwpParameterSet borderSet(borders.get_HSet());actions.GetDefault(L"CellBorderFill",borderSet);CHDrawFillAttr fill(borders.get_FillAttr());fill.put_type(1);fill.put_WindowsBrush(1);fill.put_WinBrushFaceStyle(-1);fill.put_WinBrushFaceColor(p.titleFill);fill.put_WinBrushHatchColor(p.titleFill);ok=actions.Execute(L"CellBorderFill",borderSet)&&ok; }
+   record(ApplyTitleFill(hwp,p),L"제목 셀 배경");
    ok=Action(hwp,L"CharShape",[&](CDHwpParameterSet&s){Put(s,L"TextColor",p.titleText);})&&ok;
    // Fill and character actions can reset the selected cells or their border
    // parameters. Apply the header double line last, to the whole first row.
@@ -270,6 +292,30 @@ static BOOL ApplyNativeTableImpl(CHwpObject& hwp,const NativePreset& p,size_t ro
 
 BOOL ApplyNativeTable(CHwpObject& hwp,const NativePreset& p) {
  return ApplyNativeTableImpl(hwp,p,0,0);
+}
+
+BOOL ApplyNativeTitleCells(CHwpObject& hwp,const NativePreset& p) {
+ try {
+  CDHwpCtrlCode parent(hwp.get_ParentCtrl());
+  if(!parent.m_lpDispatch||parent.get_CtrlID()!=L"tbl"||hwp.get_SelectionMode()==0){Warn(L"제목셀로 지정할 표 셀을 블록으로 선택한 뒤 실행하세요.");return FALSE;}
+  const std::wstring xml=DocumentXml(hwp);
+  std::wstring failures;
+  auto record=[&](bool ok,const wchar_t* name){if(!ok){if(!failures.empty())failures+=L", ";failures+=name;}};
+  record(SetSelectedHeader(hwp),L"제목셀 속성");
+  record(Style(hwp,p.titleParagraphStyle,xml),L"문단 스타일");
+  record(Style(hwp,p.titleCharacterStyle,xml),L"글자 스타일");
+  {
+   CHAction actions(hwp.get_HAction());CHParameterSet parameters(hwp.get_HParameterSet());
+   CHCellBorderFill borders(parameters.get_HCellBorderFill());CDHwpParameterSet set(borders.get_HSet());
+   bool ready=actions.GetDefault(L"CellBorderFill",set)!=FALSE;
+   if(ready)for(int i=0;i<6;++i)SetLine(hwp,borders,i,p.lines[LineIndex(p.titleBorders[i])],p.titleBorderColors[i]);
+   record(ready&&actions.Execute(L"CellBorderFill",set)!=FALSE,L"테두리");
+  }
+  record(ApplyTitleFill(hwp,p),L"배경");
+  record(Action(hwp,L"CharShape",[&](CDHwpParameterSet& s){Put(s,L"TextColor",p.titleText);}),L"글자색");
+  if(!failures.empty()){Warn((L"일부 제목셀 서식을 적용하지 못했습니다: "+failures).c_str());return FALSE;}
+  return TRUE;
+ }catch(CException* e){e->Delete();Warn(L"제목셀 서식을 적용하지 못했습니다. 선택한 셀과 문서 스타일을 확인하세요.");return FALSE;}
 }
 
 bool ParseNativeMarkdownText(const std::wstring& text,std::vector<std::vector<std::wstring>>& rows){rows=Parse(text);return !rows.empty();}

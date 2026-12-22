@@ -88,7 +88,11 @@ inline bool ParseNativeHtmlTable(const std::wstring& text,std::vector<std::vecto
  while(p<text.size()){
   if(text[p]!=L'<'){
    if(stack.empty()||!(stack.back()==L"td"||stack.back()==L"th"||inlineName(stack.back())||blockName(stack.back()))) {if(!space(text[p]))return false;++p;continue;}
-   if(text[p]==L'&'){if(!entity(text,p,cell))return false;}else cell.push_back(text[p++]);continue;
+   if(text[p]==L'&'){
+    size_t end=p+1;while(end<text.size()&&!space(text[end])&&text[end]!=L'<'&&text[end]!=L'&'&&text[end]!=L';')++end;
+    if(end<text.size()&&text[end]==L';'){if(!entity(text,p,cell))return false;}
+    else cell.push_back(text[p++]);
+   }else cell.push_back(text[p++]);continue;
   }
   Tag t;if(!tag(text,p,t)||done)return false;
   const std::wstring parent=stack.empty()?L"":stack.back();

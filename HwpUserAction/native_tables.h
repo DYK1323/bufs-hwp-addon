@@ -2,6 +2,7 @@
 #include "native_presets.h"
 #include "native_html_table.h"
 BOOL ApplyNativeTable(CHwpObject& hwp, const NativePreset& preset);
+BOOL ApplyNativeTitleCells(CHwpObject& hwp, const NativePreset& preset);
 BOOL ConvertNativeMarkdown(CHwpObject& hwp, const NativePreset& preset);
 bool ParseNativeBatchMarkdown(const std::vector<std::wstring>& lines, std::vector<std::vector<std::wstring>>& rows);
 bool ParseNativeMarkdownText(const std::wstring& text, std::vector<std::vector<std::wstring>>& rows);

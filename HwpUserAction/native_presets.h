@@ -22,6 +22,8 @@ struct NativePreset {
  double outsideLeft=0,outsideRight=0,outsideTop=0,outsideBottom=3;
 
  COLORREF titleFill=RGB(220,221,221), titleText=RGB(0,0,0), lineColor=RGB(85,85,85);
+ COLORREF titlePatternColor=RGB(0,0,0);
+ short titlePattern=-1;
 
  int lineWidth=0, titleRows=1;
  NativeLine lines[5];
@@ -31,6 +33,15 @@ struct NativePreset {
 };
 
 NativePreset ActiveNativePreset();
+NativePreset NativeTableAutomationPreset();
+
+struct NativeTablePresetEntry {
+ std::wstring id, name;
+};
+std::vector<NativeTablePresetEntry> NativeTablePresetEntries();
+std::wstring EffectiveNativeTablePresetId();
+bool ReadNativeTablePreset(const std::wstring& id, NativePreset& preset);
+std::vector<std::wstring> NativeStyleSetsUsingTablePreset(const std::wstring& id);
 
 std::vector<std::wstring> NativePresetNames();
 
@@ -54,6 +65,7 @@ struct NativeInlineRuleData {
 
 struct NativeStyleSetData {
  std::wstring name;
+ std::wstring tablePresetId;
  std::wstring sourceJson;
  std::wstring paragraphStylesJson;
  std::wstring characterStylesJson;
@@ -93,6 +105,8 @@ NativeStyleSaveResult SaveNativeStyleSettings(
 
 enum class NativeStyleSetOperation { Add, Rename, Delete };
 NativeStyleSaveResult SelectNativeStyleSet(NativeStyleSettingsSnapshot& snapshot, const std::wstring& name);
+NativeStyleSaveResult SaveNativeStyleSetTablePreset(NativeStyleSettingsSnapshot& snapshot,
+ const std::wstring& setName, const std::wstring& presetId);
 NativeStyleSaveResult ChangeNativeStyleSet(NativeStyleSettingsSnapshot& snapshot,
  NativeStyleSetOperation operation, const std::wstring& oldName, const std::wstring& newName);
 NativeStyleSaveResult ImportNativeStyleSet(NativeStyleSettingsSnapshot& snapshot,

@@ -14,6 +14,8 @@ int main() {
  assert(!ParseNativeHtmlTable(L"<table><tr><td>1</td><td>2</td></tr><tr><td>3</td></tr></table>",rows));
  assert(!ParseNativeHtmlTable(L"<table><tr><td><table><tr><td>x</td></tr></table></td></tr></table>",rows));
  assert(!ParseNativeHtmlTable(L"<table><tr><td>A &unknown;</td></tr></table>",rows));
+ assert(ParseNativeHtmlTable(L"<table><tr><td>R&D활성화 지원 71명, A & B</td></tr></table>",rows));
+ assert(rows[0][0]==L"R&D활성화 지원 71명, A & B");
  assert(!ParseNativeHtmlTable(L"<table><tr><td>A</tr></table>",rows));
  assert(!ParseNativeHtmlTable(L"before<table><tr><td>A</td></tr></table>",rows));
  assert(!ParseNativeHtmlTable(L"<table><tr><td>A</td></tr></table>after",rows));

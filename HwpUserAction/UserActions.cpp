@@ -55,13 +55,13 @@ BOOL OnLoad(CHwpObject& hwp) {
 
  CXHncToolBoxLayout boxLayout; boxLayout.AttachDispatch(box.GetLayout(0));
 
- CXHncToolBoxGroup group; group.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERTOOLBOXGROUP_UID),HFTBDT_GROUP_LARGEICON,1,4));
+ CXHncToolBoxGroup group; group.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERTOOLBOXGROUP_UID),HFTBDT_GROUP_LARGEICON,1,5));
 
- const wchar_t* labels[]={L"표 설정",L"표 자동화",L"Markdown/HTML → 표"};
+ const wchar_t* labels[]={L"표 설정",L"표 자동화",L"표 프리셋 ▾",L"Markdown/HTML → 표"};
 
- const wchar_t* ids[]={_T(BUFS_SETTINGS),_T(BUFS_AUTO),_T(BUFS_MARKDOWN)};
+ const wchar_t* ids[]={_T(BUFS_SETTINGS),_T(BUFS_AUTO),_T(BUFS_PRESET),_T(BUFS_MARKDOWN)};
 
- for(int i=0;i<3;++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(labels[i],ids[i],STDTB_BTN,3);if(b){group.InsertItem(-1,b);b->Release();}}
+ for(size_t i=0;i<NELEM(labels);++i){LPDISPATCH b=toolbox.CreateToolBoxItemButtonEx(labels[i],ids[i],STDTB_BTN,3);if(b){group.InsertItem(-1,b);b->Release();}}
  LPDISPATCH applyCaptionButton=toolbox.CreateToolBoxItemButtonEx(L"캡션 원클릭",_T(BUFS_CAPTION_APPLY),STDTB_BTN,3);
  if(applyCaptionButton){group.InsertItem(-1,applyCaptionButton);applyCaptionButton->Release();}
  CXHncToolBoxGroup numberGroup;numberGroup.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERNUMBERGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
@@ -71,6 +71,9 @@ BOOL OnLoad(CHwpObject& hwp) {
  if(figureNumber){numberGroup.InsertItem(-1,figureNumber);figureNumber->Release();}
  LPDISPATCH excelButton=toolbox.CreateToolBoxItemButtonEx(L"엑셀표 정리",_T(BUFS_EXCEL_CLEAN),STDTB_BTN,3);
  if(excelButton){numberGroup.InsertItem(-1,excelButton);excelButton->Release();}
+ CXHncToolBoxGroup titleCellGroup;titleCellGroup.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERTITLECELLGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
+ LPDISPATCH titleCellButton=toolbox.CreateToolBoxItemButtonEx(L"제목셀 자동화",_T(BUFS_TITLE_CELL),STDTB_BTN,3);
+ if(titleCellButton){titleCellGroup.InsertItem(-1,titleCellButton);titleCellButton->Release();}
  CXHncToolBoxGroup marginGroup;marginGroup.AttachDispatch(boxLayout.InsertGroup(-1,_T(USERMARGINGROUP_UID),HFTBDT_GROUP_ROW_COL,3,1));
  const wchar_t* marginLabels[]={L"\uc5ec\ubc31 \uc124\uc815",L"\uc5ec\ubc31 \uc81c\uac70"};
  const wchar_t* marginIds[]={_T(BUFS_MARGIN_APPLY),_T(BUFS_MARGIN_CLEAR)};
@@ -141,7 +144,45 @@ BOOL OnPromptCopy(CHwpObject&){
  }catch(...){MessageBoxW(GetForegroundWindow(),L"프롬프트를 만들거나 복사하지 못했습니다. 현재 스타일 세트에 식별자가 설정된 문단 스타일이 있는지 확인해 주세요.",L"프롬프트 복사",MB_OK|MB_ICONWARNING);return FALSE;}
 }
 
-BOOL OnPRESET(CHwpObject&){return TRUE;}
+BOOL OnPRESET(CHwpObject& hwp){
+ HWND owner=GetActiveWindow();
+ if(!owner){
+  owner=GetForegroundWindow();
+  DWORD ownerProcess=0;
+  if(!owner||!GetWindowThreadProcessId(owner,&ownerProcess)||ownerProcess!=GetCurrentProcessId())return FALSE;
+ }
+ const auto presets=NativeTablePresetEntries();
+ if(presets.empty())return FALSE;
+
+ CMenu menu;
+ if(!menu.CreatePopupMenu())return FALSE;
+ for(size_t i=0;i<presets.size();++i){
+  std::wstring caption;
+  for(wchar_t ch:presets[i].name){
+   if(ch==L'&')caption.push_back(L'&');
+   caption.push_back(ch==L'\t'||ch==L'\r'||ch==L'\n'?L' ':ch);
+  }
+  if(!menu.AppendMenu(MF_STRING,i+1,caption.c_str()))return FALSE;
+ }
+
+ RECT bounds{};
+ if(!GetWindowRect(owner,&bounds))return FALSE;
+ POINT point{};
+ if(!GetCursorPos(&point)||!PtInRect(&bounds,point)){
+  point={bounds.left+(bounds.right-bounds.left)/2,bounds.top+GetSystemMetrics(SM_CYCAPTION)};
+ }
+ const UINT alignment=GetSystemMetrics(SM_MENUDROPALIGNMENT)?TPM_RIGHTALIGN:TPM_LEFTALIGN;
+ const UINT choice=static_cast<UINT>(::TrackPopupMenu(menu.GetSafeHmenu(),
+  TPM_RETURNCMD|TPM_NONOTIFY|alignment,point.x,point.y,0,owner,nullptr));
+ if(!choice)return TRUE;
+
+ NativePreset preset;
+ if(choice>presets.size()||!ReadNativeTablePreset(presets[choice-1].id,preset)){
+  MessageBoxW(owner,L"선택한 표 프리셋을 찾을 수 없습니다.",L"표 프리셋",MB_OK|MB_ICONWARNING);
+  return FALSE;
+ }
+ return ApplyNativeTable(hwp,preset);
+}
 
 BOOL OnSETTINGS(CHwpObject& hwp){
  std::vector<std::wstring> paragraphs, characters;
@@ -162,7 +203,8 @@ BOOL OnSETTINGS(CHwpObject& hwp){
  ManageNativePresets(GetForegroundWindow());return TRUE;
 }
 
-BOOL OnAUTO(CHwpObject& hwp){return ApplyNativeTable(hwp,ActiveNativePreset());}
+BOOL OnAUTO(CHwpObject& hwp){return ApplyNativeTable(hwp,NativeTableAutomationPreset());}
+BOOL OnTitleCell(CHwpObject& hwp){return ApplyNativeTitleCells(hwp,ActiveNativePreset());}
 
 BOOL OnMarkdownWithRules(CHwpObject& hwp);
 BOOL OnMARKDOWN(CHwpObject& hwp){return OnMarkdownWithRules(hwp);}
@@ -170,11 +212,12 @@ BOOL OnMARKDOWN(CHwpObject& hwp){return OnMarkdownWithRules(hwp);}
 namespace {
 struct StyleComparison {
  std::vector<NativeStyleSetData> sets;
+ std::vector<NativeTablePresetEntry> tablePresets;
  std::wstring activeName;
  std::vector<std::wstring> paragraphs, characters;
  bool documentAvailable=false;
  CHwpObject* hwp=nullptr;
- HWND setsList=nullptr, tabs=nullptr, table=nullptr, setName=nullptr;
+ HWND setsList=nullptr, tabs=nullptr, table=nullptr, setName=nullptr, tablePreset=nullptr;
  NativeStyleSettingsSnapshot snapshot;
 };
 
@@ -294,11 +337,56 @@ void refreshStyleTable(StyleComparison& data){
  }
 }
 
+void refreshStyleTablePreset(StyleComparison& data){
+ const auto index=SendMessageW(data.setsList,LB_GETCURSEL,0,0);
+ const bool hasSet=index>=0&&static_cast<size_t>(index)<data.sets.size();
+ EnableWindow(data.tablePreset,hasSet);
+ if(!hasSet){
+  SendMessageW(data.tablePreset,CB_SETCURSEL,-1,0);
+  return;
+ }
+ const auto& id=data.sets[index].tablePresetId;
+ const auto preset=std::find_if(data.tablePresets.begin(),data.tablePresets.end(),
+   [&](const NativeTablePresetEntry& entry){return entry.id==id;});
+ const auto item=preset==data.tablePresets.end()?0:preset-data.tablePresets.begin()+1;
+ SendMessageW(data.tablePreset,CB_SETCURSEL,item,0);
+}
+
 void refreshSetSelection(StyleComparison& data,const std::wstring& desired){
  SendMessageW(data.setsList,LB_RESETCONTENT,0,0);int selected=0;
  for(size_t i=0;i<data.sets.size();++i){SendMessageW(data.setsList,LB_ADDSTRING,0,(LPARAM)data.sets[i].name.c_str());if(data.sets[i].name==desired)selected=(int)i;}
  SendMessageW(data.setsList,LB_SETCURSEL,selected,0);
  if(!data.sets.empty())SetWindowTextW(data.setName,data.sets[selected].name.c_str());refreshStyleTable(data);
+ refreshStyleTablePreset(data);
+}
+
+void saveStyleTablePreset(HWND window,StyleComparison& data){
+ const auto setIndex=SendMessageW(data.setsList,LB_GETCURSEL,0,0);
+ const auto item=SendMessageW(data.tablePreset,CB_GETCURSEL,0,0);
+ if(setIndex<0||static_cast<size_t>(setIndex)>=data.sets.size()||
+    item<0||static_cast<size_t>(item)>data.tablePresets.size())return;
+ auto& set=data.sets[setIndex];
+ const auto presetId=item==0?std::wstring():data.tablePresets[item-1].id;
+ if(presetId==set.tablePresetId)return;
+ const auto result=SaveNativeStyleSetTablePreset(data.snapshot,set.name,presetId);
+ if(result==NativeStyleSaveResult::Saved){
+  set.tablePresetId=presetId;
+  return;
+ }
+ refreshStyleTablePreset(data);
+ if(result==NativeStyleSaveResult::Conflict){
+  if(MessageBoxW(window,L"다른 프로그램에서 설정을 변경했습니다. 설정을 다시 읽으시겠습니까?",L"설정 변경 확인",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
+  try{
+   data.snapshot=ReadNativeStyleSettingsSnapshot();
+   data.sets=LoadNativeStyleSets();
+   data.activeName=LoadNativeStyleSet().name;
+   refreshSetSelection(data,data.activeName);
+  }catch(...){
+   MessageBoxW(window,L"설정을 다시 읽지 못했습니다.",L"오류",MB_OK|MB_ICONERROR);
+  }
+  return;
+ }
+ MessageBoxW(window,L"양식의 기본 표 프리셋을 저장하지 못했습니다.",L"저장 실패",MB_OK|MB_ICONERROR);
 }
 void changeStyleSet(HWND window,StyleComparison& data,NativeStyleSetOperation operation){
  int index=(int)SendMessageW(data.setsList,LB_GETCURSEL,0,0);if(index<0||index>=(int)data.sets.size())return;
@@ -452,7 +540,12 @@ LRESULT CALLBACK comparisonProc(HWND window,UINT message,WPARAM wparam,LPARAM lp
   data=static_cast<StyleComparison*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
   SetWindowLongPtrW(window,GWLP_USERDATA,(LONG_PTR)data);
   comparisonControl(window,L"STATIC",L"스타일 세트",0,12,14,180,22);
-  data->setsList=comparisonControl(window,L"LISTBOX",L"",LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,12,38,175,380,101);
+  data->setsList=comparisonControl(window,L"LISTBOX",L"",LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,12,38,175,324,101);
+  comparisonControl(window,L"STATIC",L"기본 표 프리셋",0,12,367,175,20);
+  data->tablePreset=comparisonControl(window,L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,12,388,175,230,114);
+  SendMessageW(data->tablePreset,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"공용 기본값"));
+  for(const auto& preset:data->tablePresets)
+   SendMessageW(data->tablePreset,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(preset.name.c_str()));
   data->setName=comparisonControl(window,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,12,425,175,25,105);
   SendMessageW(data->setName,EM_SETLIMITTEXT,200,0);
   comparisonControl(window,L"BUTTON",L"추가",WS_TABSTOP,12,458,53,28,106);
@@ -472,6 +565,7 @@ LRESULT CALLBACK comparisonProc(HWND window,UINT message,WPARAM wparam,LPARAM lp
   comparisonControl(window,L"BUTTON",L"닫기",WS_TABSTOP|BS_DEFPUSHBUTTON,1090,495,100,30,IDCANCEL);
   refreshSetSelection(*data,data->activeName);return 0;
  }
+ if(data&&message==WM_COMMAND&&LOWORD(wparam)==114&&HIWORD(wparam)==CBN_SELCHANGE){saveStyleTablePreset(window,*data);return 0;}
  if(data&&message==WM_COMMAND&&HIWORD(wparam)==BN_CLICKED&&LOWORD(wparam)>=111&&LOWORD(wparam)<=113){int action=(int)LOWORD(wparam)-111;if(TabCtrl_GetCurSel(data->tabs)==1)editInlineRule(window,*data,action);else editStyleEntry(window,*data,action);return 0;}
  if(data&&message==WM_COMMAND&&LOWORD(wparam)==110&&HIWORD(wparam)==BN_CLICKED){importHwpxFile(window,*data);return 0;}
  if(data&&message==WM_COMMAND&&LOWORD(wparam)==109&&HIWORD(wparam)==BN_CLICKED){importCurrentDocument(window,*data);return 0;}
@@ -491,7 +585,7 @@ LRESULT CALLBACK comparisonProc(HWND window,UINT message,WPARAM wparam,LPARAM lp
    }
    SetWindowTextW(data->setName,name.c_str());
   }
-  refreshStyleTable(*data);return 0;
+  refreshStyleTable(*data);refreshStyleTablePreset(*data);return 0;
  }
  if(data&&message==WM_NOTIFY&&reinterpret_cast<NMHDR*>(lparam)->idFrom==102&&reinterpret_cast<NMHDR*>(lparam)->code==TCN_SELCHANGE){refreshStyleTable(*data);return 0;}
  if(message==WM_COMMAND&&LOWORD(wparam)==IDCANCEL){DestroyWindow(window);return 0;}
@@ -501,7 +595,7 @@ LRESULT CALLBACK comparisonProc(HWND window,UINT message,WPARAM wparam,LPARAM lp
 }
 
 BOOL OnStyleCompare(CHwpObject& hwp){
- StyleComparison data;data.hwp=&hwp;data.snapshot=ReadNativeStyleSettingsSnapshot();data.sets=LoadNativeStyleSets();data.activeName=LoadNativeStyleSet().name;
+ StyleComparison data;data.hwp=&hwp;data.snapshot=ReadNativeStyleSettingsSnapshot();data.sets=LoadNativeStyleSets();data.activeName=LoadNativeStyleSet().name;data.tablePresets=NativeTablePresetEntries();
  data.documentAvailable=readDocumentStyles(hwp,data);
  INITCOMMONCONTROLSEX controls={sizeof(controls),ICC_LISTVIEW_CLASSES|ICC_TAB_CLASSES};
  if(!InitCommonControlsEx(&controls))return FALSE;
@@ -700,17 +794,72 @@ BOOL OnWeekdayAdd(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode:
 BOOL OnWeekdayRemove(CHwpObject& hwp){return applyDateOperation(hwp,NativeDateMode::RemoveWeekday);}
 BOOL OnLineBreakCleanup(CHwpObject& hwp){return applyLineBreakCleanup(hwp);}
 
+namespace {
+bool regulationScanSelectionText(CHwpObject& hwp,size_t expected,std::wstring& text){
+ // TEXT saveblock can prepend the paragraph's generated list number.
+ COleVariant option(0L),range(0x00ffL),zero(0L);
+ bool scanning=false;
+ try{
+  scanning=hwp.InitScan(option,range,zero,zero,zero,zero)!=FALSE;
+  if(!scanning)return false;
+  std::wstring result;
+  bool complete=false;
+  for(;;){
+   CComBSTR part;
+   const long status=hwp.GetText(&part);
+   if(status<0||status>100||part.Length()>expected-result.size())break;
+   if(part)result.append(part,part.Length());
+   if(status==0||status==1){complete=true;break;}
+   if(!part.Length())break;
+  }
+  hwp.ReleaseScan();
+  if(!complete||result.size()!=expected||result.find_first_of(L"\r\n\t")!=std::wstring::npos)return false;
+  text.swap(result);
+  return true;
+ }catch(CException* error){error->Delete();}catch(...){}
+ if(scanning){try{hwp.ReleaseScan();}catch(CException* error){error->Delete();}catch(...){}}
+ return false;
+}
+bool regulationSelectionXmlText(CHwpObject& hwp,size_t expected,std::wstring& text){
+ COleVariant raw(hwp.GetTextFile(L"HWPML2X",L"saveblock"));
+ if(raw.vt!=VT_BSTR||!raw.bstrVal)return false;
+ CComPtr<IXMLDOMDocument> doc;if(FAILED(doc.CoCreateInstance(__uuidof(DOMDocument60))))return false;
+ doc->put_async(VARIANT_FALSE);doc->put_resolveExternals(VARIANT_FALSE);doc->put_validateOnParse(VARIANT_FALSE);
+ VARIANT_BOOL loaded=VARIANT_FALSE;if(FAILED(doc->loadXML(raw.bstrVal,&loaded))||loaded!=VARIANT_TRUE)return false;
+ auto nodes=[&](const wchar_t* path,CComPtr<IXMLDOMNodeList>& out)->long{
+  if(FAILED(doc->selectNodes(CComBSTR(path),&out))||!out)return -1;long count=0;return SUCCEEDED(out->get_length(&count))?count:-1;
+ };
+ CComPtr<IXMLDOMNodeList> paragraphs,other,chars;
+ if(nodes(L"/HWPML/BODY/SECTION/P",paragraphs)!=1||
+    nodes(L"/HWPML/BODY/SECTION/P/TEXT/*[not(self::CHAR)] | /HWPML/BODY/SECTION/P/TEXT/CHAR/*",other)!=0)return false;
+ long count=nodes(L"/HWPML/BODY/SECTION/P/TEXT/CHAR",chars);if(count<1)return false;
+ std::wstring result;
+ for(long i=0;i<count;++i){CComPtr<IXMLDOMNode> node;CComBSTR value;if(FAILED(chars->get_item(i,&node))||!node||FAILED(node->get_text(&value)))return false;if(value)result.append(value,value.Length());}
+ if(result.size()!=expected||result.find_first_of(L"\r\n\t")!=std::wstring::npos)return false;
+ text.swap(result);return true;
+}
+}
+
 BOOL OnRegulationWrap(CHwpObject& hwp){
  BatchPosition start,end;bool changed=false,captured=false;
+ std::wstring reason=L"선택한 규정명을 처리하지 못했습니다.";
  try{
   if((hwp.get_SelectionMode()&0x0f)==3 || !batchSelected(hwp,start,end) || start.list!=end.list || start.para!=end.para) throw std::runtime_error("selection");
   captured=true;
   const size_t length=static_cast<size_t>(end.pos-start.pos);
-  auto selectedText=[&](){COleVariant raw(hwp.GetTextFile(L"TEXT",L"saveblock"));if(raw.vt!=VT_BSTR||!raw.bstrVal)throw std::runtime_error("selection text");return RegulationSelectionText(std::wstring(raw.bstrVal,SysStringLen(raw.bstrVal)));};
-  std::wstring text=selectedText();
+  auto selectedText=[&](size_t expected){
+   std::wstring text;
+   if(regulationScanSelectionText(hwp,expected,text)||regulationSelectionXmlText(hwp,expected,text))return text;
+   COleVariant raw(hwp.GetTextFile(L"TEXT",L"saveblock"));
+   if(raw.vt==VT_BSTR&&raw.bstrVal)
+    text=RegulationSelectionText(std::wstring(raw.bstrVal,SysStringLen(raw.bstrVal)),expected);
+   if(text.size()==expected&&text.find_first_of(L"\r\n\t")==std::wstring::npos)return text;
+   throw std::runtime_error("selection text");
+  };
+  std::wstring text=selectedText(length);
   if(text.size()!=length || text.find_first_of(L"\r\n\t")!=std::wstring::npos) throw std::runtime_error("complex selection");
   long base=start.pos;size_t first=0;
-  auto neighbor=[&](long a,long b)->std::wstring{try{if(batchSelectText(hwp,start.list,start.para,a,b))return selectedText();}catch(CException* e){e->Delete();}catch(...){}return {};};
+  auto neighbor=[&](long a,long b)->std::wstring{try{if(batchSelectText(hwp,start.list,start.para,a,b))return selectedText(static_cast<size_t>(b-a));}catch(CException* e){e->Delete();}catch(...){}return {};};
   if(start.pos>0){std::wstring before=neighbor(start.pos-1,start.pos);if(before==L"「" || before==L"｢"){text.insert(0,before);--base;++first;}}
   std::wstring after=neighbor(end.pos,end.pos+1);if(after==L"」" || after==L"｣")text+=after;
   std::vector<RegulationEdit> edits;if(!RegulationSelectionEdits(text,first,first+length,edits)) throw std::runtime_error("empty");
@@ -718,15 +867,29 @@ BOOL OnRegulationWrap(CHwpObject& hwp){
   for(const auto& edit:edits){
    long begin=base+(long)edit.start,finish=base+(long)edit.end;
    if(!batchSelectText(hwp,start.list,start.para,begin,finish)) throw std::runtime_error("select edit");
-   if(finish>begin){COleVariant current(hwp.GetTextFile(L"TEXT",L"saveblock"));if(current.vt!=VT_BSTR || !current.bstrVal || !RegulationSelectedTextMatches(std::wstring(current.bstrVal,SysStringLen(current.bstrVal)),text.substr(edit.start,edit.end-edit.start))) throw std::runtime_error("edit mismatch");if(!batchRun(hwp,L"Delete")) throw std::runtime_error("delete");changed=true;}
+   if(finish>begin){
+    if(selectedText(static_cast<size_t>(finish-begin))!=text.substr(edit.start,edit.end-edit.start)||
+       batchSelectionCheck(hwp,start.list,start.para,begin,finish)!=BatchSelectionCheck::Match)
+     throw std::runtime_error("edit mismatch");
+    if(!batchRun(hwp,L"Delete"))throw std::runtime_error("delete");
+    changed=true;
+   }
    if(!captionInsertText(hwp,edit.value)) throw std::runtime_error("insert");
    changed=true;delta+=(long)edit.value.size()-(long)(edit.end-edit.start);
   }
   batchSelectText(hwp,start.list,start.para,start.pos,end.pos+delta);
   return TRUE;
- }catch(CException* e){e->Delete();}catch(...){}
+ }catch(CException* e){e->Delete();reason=L"한글에서 선택 범위 또는 문서 내용을 읽지 못했습니다.";}catch(const std::exception& e){
+  const std::string detail=e.what();
+  if(detail=="selection")reason=L"한 문단 또는 한 셀 안에서 규정명 글자만 선택해 주세요.";
+  else if(detail=="selection text"||detail=="complex selection")reason=L"한글에서 선택한 글자를 정확히 읽지 못했습니다. 한 문단이나 한 셀 안에서 규정명 글자만 선택해 주세요.";
+  else if(detail=="empty")reason=L"선택한 규정명의 괄호 범위를 확인하지 못했습니다.";
+  else if(detail=="select edit"||detail=="edit mismatch")reason=L"바꿀 괄호의 위치 또는 내용을 확인하지 못했습니다.";
+  else if(detail=="delete"||detail=="insert")reason=L"괄호를 문서에 적용하지 못했습니다.";
+ }catch(...){}
  if(captured&&!changed){try{batchSelectText(hwp,start.list,start.para,start.pos,end.pos);}catch(CException* e){e->Delete();}catch(...){}}
- MessageBoxW(GetForegroundWindow(),changed?L"괄호가 일부만 적용됐을 수 있습니다. 확인 후 필요하면 실행 취소해 주세요.":L"한 문단 또는 한 셀 안에서 규정명 글자만 선택해 주세요.",L"규정명 괄호",MB_OK|MB_ICONWARNING);
+ if(changed)reason+=L"\n\n괄호가 일부만 적용됐을 수 있습니다. 확인 후 필요하면 실행 취소해 주세요.";
+ MessageBoxW(GetForegroundWindow(),reason.c_str(),L"규정명 괄호",MB_OK|MB_ICONWARNING);
  return FALSE;
 }
 
@@ -768,6 +931,11 @@ BOOL OnCaptionApply(CHwpObject& hwp){
   std::wstring selectedXml(selectionXml.bstrVal,SysStringLen(selectionXml.bstrVal));if(std::regex_search(selectedXml,std::wregex(L"<(?:TABLE|PICTURE)(?:\\s|>)",std::regex::icase)))return fail(L"개체를 제외하고 제목 텍스트만 선택해 주세요.");
   COleVariant value(hwp.GetTextFile(L"TEXT",L"saveblock"));std::wstring source=value.vt==VT_BSTR&&value.bstrVal?std::wstring(value.bstrVal,SysStringLen(value.bstrVal)):L"";
   NativeCaptionParts parts;if(!ParseNativeCaption(source,parts))return fail(L"표 또는 그림과 번호가 포함된 캡션 제목을 인식하지 못했습니다.");
+  // Only remove the old paragraph when the selection covers all its text.
+  long origin=0;std::wstring paragraph;
+  bool wholeParagraph=batchInlineOrigin(hwp,start.list,start.para,origin)&&batchParagraph(hwp,start.list,start.para,paragraph)&&
+   start.pos==origin&&end.pos==origin+static_cast<long>(paragraph.size())&&paragraph==source;
+  if(!batchSelectText(hwp,start.list,start.para,start.pos,end.pos))return fail(L"제목 선택을 복원하지 못했습니다.");
   auto styleSet=LoadNativeStyleSet();std::vector<BatchDocStyle> styles;bool stylesRead=batchStyles(hwp,styles);
   if(!batchRun(hwp,L"Cut"))return fail(L"\uc81c\ubaa9\uc744 \uc798\ub77c\ub0b4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   changed=true;captured=false;batchRun(hwp,L"Cancel");
@@ -789,6 +957,20 @@ BOOL OnCaptionApply(CHwpObject& hwp){
   for(int i=0;i<labelLength;++i)if(!batchRun(hwp,L"Delete"))return fail(L"\ucea1\uc158 \uae30\ubcf8 \ud45c\uae30\ub97c \ubc14\afb8\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   if(!parts.prefix.empty()&&!captionInsertText(hwp,parts.prefix))return fail(L"\ucea1\uc158 \uc55e\ubd80\ubd84\uc744 \uc870\ub9bd\ud558\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4.");
   bool styleApplied=false;if(stylesRead){for(const auto& entry:styleSet.paragraphEntries)if(entry.captionStyle){if(const auto* match=batchResolve(styles,entry.name)){styleApplied=batchApplyStyle(hwp,match->id);break;}}}
+  if(wholeParagraph){
+   CComPtr<IDispatch> captionPosition;captionPosition.Attach(hwp.GetPosBySet());
+   std::wstring remaining;
+   if(captionPosition&&batchParagraph(hwp,start.list,start.para,remaining)&&remaining.empty()&&
+      hwp.SetPos(start.list,start.para,origin)&&hwp.SelectText(start.para,origin,start.para+1,0)){
+    BatchPosition a,b;COleVariant boundary(hwp.GetTextFile(L"HWPML2X",L"saveblock"));
+    if(batchSelected(hwp,a,b)&&a.list==start.list&&a.para==start.para&&a.pos==origin&&
+       b.list==start.list&&b.para==start.para+1&&b.pos==0&&boundary.vt==VT_BSTR&&boundary.bstrVal){
+     std::wstring xml(boundary.bstrVal,SysStringLen(boundary.bstrVal));
+     if(!std::regex_search(xml,std::wregex(L"<(?:TABLE|PICTURE|FIELD|AUTONUM|BOOKMARK|CTRL)(?:\\s|>)",std::regex::icase)))batchRun(hwp,L"Delete");
+    }
+   }
+   batchRun(hwp,L"Cancel");if(captionPosition)hwp.SetPosBySet(captionPosition);
+  }
   if(!gapApplied)MessageBoxW(nullptr,L"캡션은 만들었지만 개체와의 간격을 2mm로 설정하지 못했습니다.",L"캡션 원클릭",MB_OK|MB_ICONWARNING);
   if(!styleApplied)MessageBoxW(nullptr,L"캡션은 만들었지만 캡션 스타일을 적용하지 못했습니다. 문서와 스타일 설정을 확인해 주세요.",L"캡션 원클릭",MB_OK|MB_ICONWARNING);return TRUE;
  }catch(CException* e){e->Delete();}catch(...){}

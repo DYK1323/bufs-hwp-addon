@@ -71,6 +71,7 @@ BOOL OnUserAction1(CHwpObject& rHwpObject);
 BOOL OnPRESET(CHwpObject& hwp);
 BOOL OnSETTINGS(CHwpObject& hwp);
 BOOL OnAUTO(CHwpObject& hwp);
+BOOL OnTitleCell(CHwpObject& hwp);
 BOOL OnMARKDOWN(CHwpObject& hwp);
 BOOL OnStyleCompare(CHwpObject& hwp);
 BOOL OnBatchOutline(CHwpObject& hwp);

@@ -90,12 +90,61 @@ void load(){if(loaded)return;auto f=folder();
  }
  createIfMissing(configPath,config);createIfMissing(presetPath,library);createIfMissing(stylePath,styleLibrary);
  loaded=true;}
+void refreshTableSettings(){
+ load();
+ const auto f=folder();
+ auto nextConfig=read(f+L"\\table-settings.json");
+ auto nextLibrary=read(f+L"\\table-presets.json");
+ auto nextStyles=read(f+L"\\table-style-library.json");
+ if(!nextLibrary.get(L"presets").obj.count(nextLibrary.get(L"active").text()))
+  throw std::runtime_error("Invalid active preset");
+ config=std::move(nextConfig);library=std::move(nextLibrary);styleLibrary=std::move(nextStyles);
+}
+class TableSettingsWriteLock {
+ HANDLE lock;
+public:
+ TableSettingsWriteLock():lock(CreateMutexW(nullptr,FALSE,L"Local\\BUFS-HWP-Addon-TableSettings")) {
+  if(!lock)throw std::runtime_error("Cannot lock table settings");
+  const auto result=WaitForSingleObject(lock,5000);
+  if(result!=WAIT_OBJECT_0&&result!=WAIT_ABANDONED){
+   CloseHandle(lock);
+   throw std::runtime_error("Table settings are busy");
+  }
+ }
+ ~TableSettingsWriteLock(){ReleaseMutex(lock);CloseHandle(lock);}
+ TableSettingsWriteLock(const TableSettingsWriteLock&)=delete;
+ TableSettingsWriteLock& operator=(const TableSettingsWriteLock&)=delete;
+};
 double number(const Json& j,double fallback){try{auto t=j.text();size_t end=0;double v=std::stod(t,&end);return end==t.size()&&std::isfinite(v)?v:fallback;}catch(...){return fallback;}}
 COLORREF color(const Json& settings,const std::wstring& name,COLORREF fallback){for(auto& c:settings.get(L"palette").arr)if(c.get(L"name").text()==name){auto& a=c.get(L"rgb").arr;if(a.size()==3)return RGB((int)number(a[0],0),(int)number(a[1],0),(int)number(a[2],0));}return fallback;}
-NativePreset extract(){
+struct TitlePattern {
+ const wchar_t* key;
+ const wchar_t* label;
+ short style;
+};
+// Hancom ParameterSetTable, DrawFillAttr.WinBrushFaceStyle.
+constexpr TitlePattern titlePatterns[]={
+ {L"none",L"무늬 없음",-1},
+ {L"horizontal",L"가로선",0},
+ {L"vertical",L"세로선",1},
+ {L"diagonal_down",L"내려가는 대각선 (＼)",2},
+ {L"diagonal_up",L"올라가는 대각선 (／)",3},
+ {L"cross",L"격자",4},
+ {L"diagonal_cross",L"대각선 격자",5}
+};
+const TitlePattern& findTitlePattern(const std::wstring& key){
+ for(const auto& pattern:titlePatterns)if(key==pattern.key)return pattern;
+ return titlePatterns[0];
+}
+std::wstring tablePresetLabel(const Json& entry,const std::wstring& id){
+ const auto label=entry.get(L"label").text();
+ return label.empty()?id:label;
+}
+NativePreset extract(const std::wstring& id={}){
  load(); NativePreset p;
- p.name=library.get(L"active").text();
- const auto& entry=library.get(L"presets").get(p.name);
+ const auto presetId=id.empty()?library.get(L"active").text():id;
+ const auto& entry=library.get(L"presets").get(presetId);
+ p.name=tablePresetLabel(entry,presetId);
  const auto& s=entry.get(L"settings"); const auto& m=s.get(L"table_margins");
  p.cellLeft=number(m.get(L"cell_left"),2);p.cellRight=number(m.get(L"cell_right"),2);
  p.cellTop=number(m.get(L"cell_top"),2);p.cellBottom=number(m.get(L"cell_bottom"),2);
@@ -106,7 +155,11 @@ NativePreset extract(){
  p.applyContentStyle=entry.get(L"apply_content_style").boolean();
  p.fitWidth=s.get(L"table_auto").get(L"fit_width").boolean();
  const auto& title=s.get(L"title_cell");
- p.titleFill=color(styleLibrary,title.get(L"background_color").text(),p.titleFill);
+ p.titleFill=title.get(L"background_no_face_color").boolean(false)
+  ?CLR_INVALID:color(styleLibrary,title.get(L"background_color").text(),p.titleFill);
+ p.titlePattern=findTitlePattern(title.get(L"background_pattern").text()).style;
+ const auto patternColor=title.get(L"background_pattern_color").text();
+ if(!patternColor.empty())p.titlePatternColor=color(styleLibrary,patternColor,p.titlePatternColor);
  p.titleText=color(styleLibrary,title.get(L"text_color").text(),p.titleText);
  p.titleParagraphStyle=title.get(L"paragraph_style").text();
  p.titleCharacterStyle=title.get(L"character_style").text();
@@ -134,13 +187,14 @@ void backupOnce(const std::wstring& path){
  if(GetFileAttributesW(backup.c_str())==INVALID_FILE_ATTRIBUTES && !CopyFileW(path.c_str(),backup.c_str(),TRUE) && GetLastError()!=ERROR_FILE_EXISTS)
   throw std::runtime_error("Could not back up existing settings");
 }
-void persist(){auto& entry=library[L"presets"][library.get(L"active").text()];for(auto& x:entry[L"settings"].obj)config[x.first]=x.second;config[L"palette"]=styleLibrary.get(L"palette");config[L"line_presets"]=styleLibrary.get(L"line_presets");auto f=folder();
+void persist(){auto& entry=library[L"presets"][library.get(L"active").text()];for(auto& x:entry[L"settings"].obj)if(x.first!=L"caption_parser")config[x.first]=x.second;config[L"palette"]=styleLibrary.get(L"palette");config[L"line_presets"]=styleLibrary.get(L"line_presets");auto f=folder();
  backupOnce(f+L"\\table-presets.json");backupOnce(f+L"\\table-settings.json");
  write(f+L"\\table-style-library.json",styleLibrary);write(f+L"\\table-presets.json",library);write(f+L"\\table-settings.json",config);}
 #include "native_settings_ui.inc"
 
 }
-NativePreset ActiveNativePreset(){return extract();}
+NativePreset ActiveNativePreset(){refreshTableSettings();return extract();}
+NativePreset NativeTableAutomationPreset(){refreshTableSettings();return extract(EffectiveNativeTablePresetId());}
 std::wstring NativeConfigFolder(){return folder();}
 std::wstring NativeTitleBoxDefaultTemplate(){const auto path=folder()+L"\\table-settings.json";if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES){auto value=read(path).get(L"title_number_box").get(L"template_file").text();if(!value.empty())return value;}return L"templates/builtin/대제목_번호박스.hwpx";}
 bool NativeTitleBoxEnabled(){const auto path=folder()+L"\\table-settings.json";if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES)return read(path).get(L"title_number_box").get(L"enabled").boolean(true);return true;}
@@ -234,6 +288,7 @@ static NativeInlineRuleData extractRule(const Json& source){
 }
 static NativeStyleSetData extractStyleSet(const Json& set){
  NativeStyleSetData result;result.name=styleText(set.get(L"name"));result.sourceJson=dump(set);
+ result.tablePresetId=set.get(L"table_preset_id").text();
  result.paragraphStylesJson=dump(set.get(L"paragraph_styles"));result.characterStylesJson=dump(set.get(L"character_styles"));result.inlineRulesJson=dump(set.get(L"inline_rules"));result.roleConfigsJson=dump(set.get(L"role_configs"));
  for(const auto& role:set.get(L"role_configs").obj){auto name=trimStyle(role.first), path=styleText(role.second.get(L"template_file"));if(!name.empty()&&!path.empty()){std::replace(path.begin(),path.end(),L'\\',L'/');result.roleTemplates[name]=path;}}
  for(int kind=0;kind<2;++kind){
@@ -267,10 +322,47 @@ std::vector<NativeStyleSetData> LoadNativeStyleSets(){
  for(const auto& set:sets.arr)if(set.type==Json::Object&&!styleText(set.get(L"name")).empty())result.push_back(extractStyleSet(set));
  if(result.empty())throw std::runtime_error("No style sets");return result;
 }
+static const Json& activeStyleSet(const Json& document){
+ const auto active=styleText(document.get(L"active_set"));
+ const Json* first=nullptr;
+ for(const auto& set:document.get(L"style_sets").arr){
+  const auto name=styleText(set.get(L"name"));
+  if(set.type!=Json::Object||name.empty())continue;
+  if(name==active)return set;
+  if(!first)first=&set;
+ }
+ if(!first)throw std::runtime_error("No style sets");
+ return *first;
+}
 NativeStyleSetData LoadNativeStyleSet(){
- auto sets=LoadNativeStyleSets();Json document=read(folder()+L"\\style-sets.json");auto active=styleText(document.get(L"active_set"));
- for(const auto& set:sets)if(set.name==active)return set;
- return sets.front();
+ InitializeNativeStyleSets();
+ const auto document=read(folder()+L"\\style-sets.json");
+ return extractStyleSet(activeStyleSet(document));
+}
+std::wstring EffectiveNativeTablePresetId(){
+ load();
+ const auto path=folder()+L"\\style-sets.json";
+ if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES){
+  try{
+   const auto document=read(path);
+   const auto id=activeStyleSet(document).get(L"table_preset_id").text();
+   if(!id.empty()&&library.get(L"presets").obj.count(id))return id;
+  }catch(const std::runtime_error&){}
+ }
+ return library.get(L"active").text();
+}
+std::vector<std::wstring> NativeStyleSetsUsingTablePreset(const std::wstring& id){
+ const auto path=folder()+L"\\style-sets.json";
+ std::vector<std::wstring> users;
+ if(id.empty()||GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES)return users;
+ const auto document=read(path);
+ const auto& sets=document.get(L"style_sets");
+ if(sets.type!=Json::Array)throw std::runtime_error("Invalid style sets");
+ for(const auto& set:sets.arr){
+  const auto name=styleText(set.get(L"name"));
+  if(!name.empty()&&set.get(L"table_preset_id").text()==id)users.push_back(name);
+ }
+ return users;
 }
 static std::string readStyleBytes(const std::wstring& path){
  std::ifstream file(path,std::ios::binary);if(!file)throw std::runtime_error("Cannot open style settings");
@@ -326,6 +418,28 @@ NativeStyleSaveResult SelectNativeStyleSet(NativeStyleSettingsSnapshot& snapshot
   int matches=0;for(const auto& set:sets.arr)if(styleText(set.get(L"name"))==name)++matches;
   if(matches!=1)return NativeStyleSaveResult::InvalidPatch;
   return SaveNativeStyleSettings(snapshot,{{{L"active_set"},quote(name)}});
+ }catch(...){return NativeStyleSaveResult::InvalidPatch;}
+}
+
+NativeStyleSaveResult SaveNativeStyleSetTablePreset(NativeStyleSettingsSnapshot& snapshot,
+ const std::wstring& setName,const std::wstring& presetId){
+ try{
+  if(setName.empty())return NativeStyleSaveResult::InvalidPatch;
+  TableSettingsWriteLock lock;
+  refreshTableSettings();
+  if(!presetId.empty()&&!library.get(L"presets").obj.count(presetId))return NativeStyleSaveResult::InvalidPatch;
+  const auto document=parseBytes(snapshot.originalBytes);
+  const auto& sets=document.get(L"style_sets");
+  if(sets.type!=Json::Array)return NativeStyleSaveResult::InvalidPatch;
+  size_t index=sets.arr.size();
+  for(size_t i=0;i<sets.arr.size();++i){
+   if(styleText(sets.arr[i].get(L"name"))!=setName)continue;
+   if(index!=sets.arr.size())return NativeStyleSaveResult::InvalidPatch;
+   index=i;
+  }
+  if(index==sets.arr.size())return NativeStyleSaveResult::InvalidPatch;
+  return SaveNativeStyleSettings(snapshot,{{{L"style_sets",std::to_wstring(index),L"table_preset_id"},
+   presetId.empty()?L"null":quote(presetId)}});
  }catch(...){return NativeStyleSaveResult::InvalidPatch;}
 }
 
@@ -420,7 +534,23 @@ NativeStyleSaveResult SaveNativeInlineRule(NativeStyleSettingsSnapshot& snapshot
  }catch(...){return NativeStyleSaveResult::InvalidPatch;}
 }
 std::vector<std::wstring> NativePresetNames(){load();std::vector<std::wstring> r;for(auto& p:library.get(L"presets").obj)r.push_back(p.first);return r;}
-bool SelectNativePreset(size_t index){auto n=NativePresetNames();if(index>=n.size())return false;library[L"active"]=Json::str(n[index]);persist();return true;}
-bool ManageNativePresets(HWND owner){load();WNDCLASSW wc={};wc.lpfnWndProc=proc;GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&proc),&wc.hInstance);wc.lpszClassName=L"BUFSNativePresets";wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);if(!RegisterClassW(&wc))throw std::runtime_error("Could not register preset window class");UI ui;HWND w=CreateWindowExW(WS_EX_DLGMODALFRAME,wc.lpszClassName,L"BUFS 표 설정",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU, CW_USEDEFAULT,CW_USEDEFAULT,650,550,owner,NULL,wc.hInstance,&ui);if(!w){UnregisterClassW(wc.lpszClassName,wc.hInstance);return false;}EnableWindow(owner,FALSE);ShowWindow(w,SW_SHOW);MSG m;while(IsWindow(w)&&GetMessage(&m,NULL,0,0)>0){if(!IsDialogMessage(w,&m)){TranslateMessage(&m);DispatchMessage(&m);}}EnableWindow(owner,TRUE);SetForegroundWindow(owner);UnregisterClassW(wc.lpszClassName,wc.hInstance);return ui.changed;}
+std::vector<NativeTablePresetEntry> NativeTablePresetEntries(){
+ refreshTableSettings();
+ std::vector<NativeTablePresetEntry> presets;
+ for(const auto& entry:library.get(L"presets").obj)
+  presets.push_back({entry.first,tablePresetLabel(entry.second,entry.first)});
+ std::sort(presets.begin(),presets.end(),[](const auto& left,const auto& right){
+  return left.name==right.name?left.id<right.id:left.name<right.name;
+ });
+ return presets;
+}
+bool ReadNativeTablePreset(const std::wstring& id,NativePreset& preset){
+ refreshTableSettings();
+ if(id.empty()||!library.get(L"presets").obj.count(id))return false;
+ preset=extract(id);
+ return true;
+}
+bool SelectNativePreset(size_t index){TableSettingsWriteLock lock;refreshTableSettings();auto n=NativePresetNames();if(index>=n.size())return false;library[L"active"]=Json::str(n[index]);persist();return true;}
+bool ManageNativePresets(HWND owner){refreshTableSettings();WNDCLASSW wc={};wc.lpfnWndProc=proc;GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(&proc),&wc.hInstance);wc.lpszClassName=L"BUFSNativePresets";wc.hCursor=LoadCursor(NULL,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);if(!RegisterClassW(&wc))throw std::runtime_error("Could not register preset window class");UI ui{};HWND w=CreateWindowExW(WS_EX_DLGMODALFRAME,wc.lpszClassName,L"BUFS 표 설정",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU, CW_USEDEFAULT,CW_USEDEFAULT,650,630,owner,NULL,wc.hInstance,&ui);if(!w){UnregisterClassW(wc.lpszClassName,wc.hInstance);return false;}EnableWindow(owner,FALSE);ShowWindow(w,SW_SHOW);MSG m;while(IsWindow(w)&&GetMessage(&m,NULL,0,0)>0){if(!IsDialogMessage(w,&m)){TranslateMessage(&m);DispatchMessage(&m);}}EnableWindow(owner,TRUE);SetForegroundWindow(owner);UnregisterClassW(wc.lpszClassName,wc.hInstance);return ui.changed;}
 
 void SetNativeDocumentStyles(const std::vector<std::wstring>& paragraphs,const std::vector<std::wstring>& characters){paragraphStyles=paragraphs;characterStyles=characters;}
